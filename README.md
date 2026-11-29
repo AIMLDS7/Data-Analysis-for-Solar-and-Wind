@@ -1,394 +1,213 @@
 <div align="center">
-<img src="https://capsule-render.vercel.app/api?type=waving&color=0:0a1628,50:1a3a5c,100:0d2137&height=200&section=header&text=%F0%9F%8C%9E%20Solar%20and%20Wind%20Analysis&fontSize=38&fontColor=ffffff&fontAlignY=38&desc=NASA%20POWER%20Climate%20Data%20%7C%20ARIMA%20and%20SARIMA%20Forecasting%20%7C%20Berlin%20vs%20Honolulu&descAlignY=60&descSize=16" width="100%"/>
-</div>
+<img src="https://capsule-render.vercel.app/api?type=waving&color=0:0a1628,50:1a3a5c,100:0d2137&height=200&section=header&text=%F0%9F%8C%9E%20Solar%20and%20Wind%20Analysis&fontSize=38&fontColor=ffffff&fontAlignY=38&desc=NASA%20POWER%20Climate%20Data%20%7C%20ARIMA%20%26%20Monthly%20SARIMA%20%7C%20CLI%20%26%20Streamlit%20Dashboard&descAlignY=60&descSize=16" width="100%"/>
 
-[![Python](https://img.shields.io/badge/Python-3.8%2B-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
+[![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 [![statsmodels](https://img.shields.io/badge/statsmodels-ARIMA%2FSARIMA-4C72B0?style=flat-square)](https://www.statsmodels.org/)
-[![Pandas](https://img.shields.io/badge/Pandas-Data%20Processing-150458?style=flat-square&logo=pandas&logoColor=white)](https://pandas.pydata.org/)
-[![Matplotlib](https://img.shields.io/badge/Matplotlib-Visualisation-11557C?style=flat-square)](https://matplotlib.org/)
+[![Streamlit](https://img.shields.io/badge/Streamlit-Dashboard-FF4B4B?style=flat-square&logo=streamlit&logoColor=white)](https://streamlit.io/)
 [![NASA POWER](https://img.shields.io/badge/Data-NASA%20POWER-FC3D21?style=flat-square&logo=nasa&logoColor=white)](https://power.larc.nasa.gov/)
 [![License](https://img.shields.io/badge/License-MIT-22C55E?style=flat-square)](LICENSE)
 
-> **Multi-decade meteorological analysis and time-series forecasting for two climatically contrasting cities.**
-> Analyses NASA POWER reanalysis data (1981–2023) across temperature, wind speed, and solar irradiance using a
-> modular Python pipeline — with ARIMA and SARIMA models generating 10-year forecasts with 95% confidence intervals.
-
+> **Multi-decade solar and wind climatology, city benchmarking, and time-series forecasting.**
+> Analyses NASA POWER monthly & annual reanalysis data (1981–2022) across temperature, wind speed,
+> peak wind speed, and solar irradiance — with a reusable Python package (`solar_wind`), CLI,
+> interactive Streamlit dashboard, automated tests, and native schema support for
+> [`NASA_POWER_Hourly_Climate_Data_Downloader_Global`](https://github.com/AIMLDS7/NASA_POWER_Hourly_Climate_Data_Downloader_Global).
 </div>
 
 ---
 
-## Table of Contents
+## Overview
 
-- [Overview](#-overview)
-- [Why These Two Cities?](#-why-these-two-cities)
-- [Data Source & Parameters](#-data-source--parameters)
-- [Analysis Pipeline](#-analysis-pipeline)
-- [Forecasting Models](#-forecasting-models)
-- [Key Findings](#-key-findings)
-- [Code Architecture](#-code-architecture)
-- [API Reference — utils.py](#-api-reference--utilspy)
-- [Quick Start](#-quick-start)
-- [Technical Decisions](#️-technical-decisions)
-- [Limitations & Future Work](#️-limitations--future-work)
+This repository provides an end-to-end analytical toolkit for evaluating solar and wind climate resources using **[NASA POWER](https://power.larc.nasa.gov/)** (CERES / MERRA-2) reanalysis data. Two contrasting baseline cities are bundled for offline benchmarking:
+
+- **Berlin, Germany** (`52.52°N, 13.41°E`, Cfb mid-latitude climate) — pronounced seasonal swings in solar irradiance and temperature, higher peak wind gusts.
+- **Honolulu, Hawaii, USA** (`21.31°N, 157.86°W`, tropical Pacific climate) — ~2× higher solar irradiance and higher mean 50 m trade-wind speeds with narrow temperature variability.
+
+You can analyse the bundled cities out of the box or feed in **any city worldwide** via raw NASA POWER monthly CSVs or CSV/Excel exports from the separate `NASA_POWER_Hourly_Climate_Data_Downloader_Global` repo.
 
 ---
 
-## 🔭 Overview
+## Data Source & Coverage
 
-This project analyses **multi-decade hourly climate reanalysis data** from NASA's POWER dataset to quantify long-term trends and forecast future climate parameters at two geographically contrasting locations:
+All bundled datasets come from NASA POWER (`CERES/MERRA2 Native Resolution Monthly and Annual`, 0.5° × 0.625° grid):
 
-- **Berlin, Germany** — continental European climate; cold winters, moderate summers, wind-rich
-- **Honolulu, Hawaii, USA** — subtropical Pacific climate; consistent solar irradiance year-round
-
-The analysis covers **4 meteorological parameters** across a ~40-year window, applies statistical time-series models to each, and surfaces cross-city comparisons via a dedicated `compare_cities.py` script — enabling direct renewable energy potential benchmarking between a mid-latitude European and a tropical Pacific site.
-
----
-
-## 🌍 Why These Two Cities?
-
-The city pairing is deliberate, not arbitrary:
-
-| Dimension | Berlin 🇩🇪 | Honolulu 🇺🇸 |
-|---|---|---|
-| **Latitude** | 52.5°N | 21.3°N |
-| **Climate type** | Cfb (oceanic/continental) | Af (tropical) |
-| **Solar potential** | Moderate, highly seasonal | High, consistent year-round |
-| **Wind potential** | Moderate–high (offshore influence) | Trade-wind driven, steady |
-| **Renewable context** | Germany's Energiewende policy | Hawaii 100% RPS target by 2045 |
-| **Temp range** | Wide seasonal swing (~25°C) | Narrow (~5°C variation) |
-
-Comparing these two exposes how climate zone affects the **predictability and bankability** of solar and wind resources — a core challenge in renewable energy project finance.
-
----
-
-## 📡 Data Source & Parameters
-
-All data sourced from **[NASA POWER](https://power.larc.nasa.gov/)** (Prediction Of Worldwide Energy Resources) — a satellite-derived, globally gridded reanalysis product designed specifically for renewable energy assessment.
-
-**Data characteristics:**
-- Temporal resolution: monthly averages (annual summary column `ANN` used for modelling)
-- Spatial resolution: 0.5° × 0.625° grid
-- Coverage: 1981–2023 (~43 years)
-- Format: CSV with 12-row metadata header (auto-skipped by `load_dataset()`)
-
-**Parameters analysed:**
-
-| Parameter | Full Name | Unit | Relevance |
+| Parameter | Description | Unit | Bundled Coverage |
 |---|---|---|---|
-| `T2M` | Temperature at 2 Meters | °C | Heating/cooling demand; wind turbine performance |
-| `WS50M` | Wind Speed at 50 Meters | m/s | Hub-height wind resource (IEC standard reference height) |
-| `WS50M_MAX` | Maximum Wind Speed at 50 Meters | m/s | Extreme event analysis; turbine structural loading |
-| `ALLSKY_SFC_SW_DWN` | All-Sky Surface Shortwave Downward Irradiance | kW-hr/m²/day | Global Horizontal Irradiance proxy for PV yield |
+| `T2M` | Air Temperature at 2 Meters | °C | 1981–2022 (42 years) |
+| `WS50M` | Wind Speed at 50 Meters | m/s | 1981–2022 (42 years) |
+| `WS50M_MAX` | Maximum Wind Speed at 50 Meters | m/s | 1981–2022 (42 years) |
+| `ALLSKY_SFC_SW_DWN` | All-Sky Surface Shortwave Downward Irradiance | kW-hr/m²/day | 1984–2022 (39 years; 1981–1983 blank in CERES) |
 
-> `WS50M` at 50m is the IEC 61400-1 standard reference height for small-to-medium wind turbines. Modern utility-scale turbines operate at 80–150m hub heights, so `WS50M` slightly underestimates available wind resource for large installations.
-
----
-
-## 🔬 Analysis Pipeline
-
-Each city script (`Berlin_germany.py`, `Honolulu_USA.py`) runs the same **5-stage pipeline** via shared utilities in `utils.py`:
+**Ingestion & Quality Control highlights:**
+- Dynamically detects NASA POWER's `-END HEADER-` marker regardless of parameter count.
+- Converts NASA POWER `-999` missing-value sentinels to `NaN`.
+- Computes Z-score outlier flags **grouped per parameter** (never pooling incompatible physical units) and protects `WS50M_MAX` extreme wind events while preserving continuous time series for forecasting.
+- Supports hub-height wind extrapolation from 50 m to 80–150 m using the power-law shear profile: $v(z) = v_{50} \cdot (z / 50)^\alpha$.
 
 ---
 
-### Stage 1 — 📥 Data Ingestion & Quality Control
+## Verified Key Findings (Berlin vs Honolulu, 1981–2022)
 
-| Function | Description |
-|---|---|
-| `load_dataset()` | Skip 12-row NASA POWER metadata header |
-| `summarise_missing()` | Per-column NaN count + percentage report |
-| `drop_missing()` | Drop rows with any NaN; log removal count |
-| `remove_outliers()` | Z-score filter \|z\| > 3.0 across all numeric columns |
+Computed directly from `Berlin_Germany.csv` and `Honolulu_USA.csv` (`tests/test_analysis.py` verifies these numbers):
 
----
-
-### Stage 2 — 📊 Exploratory Data Analysis
-
-| Function | Description |
-|---|---|
-| `plot_annual_trend()` | Annual average (ANN) line plots per parameter |
-| `plot_monthly_trends()` | 12-line panel: one series per month |
-| `plot_correlation_heatmap()` | Pearson r matrix across all features |
-
----
-
-### Stage 3 — 📈 ARIMA Forecasting
-
-| Function | Description |
-|---|---|
-| `arima_forecast()` | `order=(5,1,0)` · 10-year horizon · Fits on ANN column per parameter |
-
----
-
-### Stage 4 — 📉 SARIMA Forecasting
-
-| Function | Description |
-|---|---|
-| `sarima_forecast()` | `order=(1,1,1)` `seasonal=(1,1,1,12)` · 10-year horizon + 95% confidence bands |
-
----
-
-### Stage 5 — 🌍 Cross-City Comparison
-
-| Script | Description |
-|---|---|
-| `compare_cities.py` | Side-by-side Berlin vs Honolulu comparison across all parameters |
-
----
-
-> **Pipeline Flow:**
-> ```
-> Data Ingestion → EDA → ARIMA → SARIMA → Cross-City Comparison
->      Stage 1   →  2  →   3   →    4   →       Stage 5
-> ```
-
-## 📈 Forecasting Models
-
-### ARIMA — Autoregressive Integrated Moving Average
-
-ARIMA is used as the baseline time-series model. It captures linear temporal structure through three components:
-
-```
-ARIMA(p=5, d=1, q=0)
-```
-
-| Parameter | Value | Meaning |
+| Metric | Berlin, Germany | Honolulu, USA |
 |---|---|---|
-| `p = 5` | 5 autoregressive lags | Model learns from the past 5 years of annual values |
-| `d = 1` | 1st-order differencing | Removes linear trend to achieve stationarity |
-| `q = 0` | No moving-average terms | Pure AR structure — appropriate for smooth climate series |
+| **Mean Annual Temperature (`T2M`)** | **9.27 °C** (std 1.03; monthly means −0.8 to 19.9 °C) | **24.33 °C** (std 0.44; monthly means 22.5 to 26.1 °C) |
+| **Mean Annual Wind Speed (`WS50M`)** | **6.60 m/s** (annual std 0.24; monthly std 1.02) | **7.24 m/s** (annual std 0.45; monthly std 1.27) |
+| **Mean Annual Peak Wind (`WS50M_MAX`)** | **21.24 m/s** (std 2.17; max 26.62 m/s) | **16.20 m/s** (std 2.02; max 24.95 m/s) |
+| **Mean Annual Solar GHI (`ALLSKY_SFC_SW_DWN`)** | **2.84 kW-hr/m²/day** (monthly means 0.56 to 5.19) | **5.70 kW-hr/m²/day** (monthly means 3.93 to 7.07, ~±28% seasonal swing) |
+| **Monthly Correlation `r(T2M, ALLSKY_SFC_SW_DWN)`** | **+0.84** (annual: +0.67) | **+0.47** (annual: +0.18) |
+| **Monthly Correlation `r(T2M, WS50M)`** | **−0.54** (windier in cooler winter months) | **+0.06** (annual: −0.39) |
 
-**Why `d=1`?** Climate parameters like temperature and irradiance often exhibit slow upward trends. First differencing removes this non-stationarity before fitting, preventing the model from extrapolating the trend as a random walk.
+---
 
-```python
-model = ARIMA(param_data['ANN'], order=(5, 1, 0))
-model_fit = model.fit()
-forecast = model_fit.forecast(steps=10)   # 10-year horizon
+## Forecasting & Holdout Validation
+
+Two time-series models are implemented in `solar_wind/forecasting.py` with regular-frequency indexing (`YS` / `MS`), 95% confidence intervals, convergence checks, and held-out RMSE/MAE evaluation via `scikit-learn`:
+
+- **Annual ARIMA `(2, 1, 0)`** on annual (`ANN`) series (39–42 years, 5-year holdout).
+- **Monthly SARIMA `(1, 1, 1)(1, 1, 1, 12)`** on reshaped monthly (`JAN`–`DEC`) series (468–504 observations, 3-year / 36-month holdout) so `s=12` models true Jan–Dec annual seasonality.
+
+| Parameter | Berlin ARIMA RMSE (5-yr) | Berlin Monthly SARIMA RMSE (36-mo) | Honolulu ARIMA RMSE (5-yr) | Honolulu Monthly SARIMA RMSE (36-mo) |
+|---|---|---|---|---|
+| `T2M` (°C) | 0.995 | 1.899 | 0.256 | 0.425 |
+| `WS50M` (m/s) | 0.144 | 0.921 | 0.629 | 1.337 |
+| `WS50M_MAX` (m/s) | 1.916 | 2.987 | 0.721 | 1.777 |
+| `ALLSKY_SFC_SW_DWN` (kWh/m²/d) | 0.220 | 0.322 | 0.221 | 0.304 |
+
+---
+
+## Project Architecture
+
+```text
+Data-Analysis-for-Solar-and-Wind/
+├── solar_wind/                 # Core installable Python package
+│   ├── constants.py            # Column definitions, parameter labels/units, defaults
+│   ├── io.py                   # NASA POWER CSV loader + Option B Downloader adapters
+│   ├── cleaning.py             # Missing-value reports & per-parameter Z-score QC
+│   ├── analysis.py             # Summaries, pivoted correlations, hub-height extrapolation
+│   ├── forecasting.py          # Annual ARIMA & Monthly SARIMA (s=12) + holdout RMSE/MAE
+│   ├── plotting.py             # Headless-safe Matplotlib/Seaborn charts (shared scales)
+│   ├── pipeline.py             # Single-city & city-comparison orchestration
+│   └── cli.py                  # Unified argparse CLI (`analyze`, `compare`)
+├── app.py                      # Interactive Streamlit dashboard
+├── cli.py                      # Root convenience CLI launcher
+├── utils.py                    # Backwards-compatible facade re-exporting solar_wind
+├── Berlin_germany.py           # Thin Berlin analysis entrypoint
+├── Honolulu_USA.py             # Thin Honolulu analysis entrypoint
+├── compare_cities.py           # Thin Berlin vs Honolulu comparison entrypoint
+├── Berlin_Germany.csv          # Raw NASA POWER monthly/annual export (1981–2022)
+├── Honolulu_USA.csv            # Raw NASA POWER monthly/annual export (1981–2022)
+├── tests/                      # pytest unit, regression, CLI, and Streamlit AppTest suite
+├── .streamlit/config.toml      # Streamlit server & theme configuration
+├── pyproject.toml
+└── requirements.txt
 ```
 
 ---
 
-### SARIMA — Seasonal ARIMA
+## Quick Start
 
-SARIMA extends ARIMA with explicit seasonal components, making it better suited to monthly climate data:
-
-```
-SARIMA(p=1, d=1, q=1)(P=1, D=1, Q=1, s=12)
-```
-
-| Component | Value | Meaning |
-|---|---|---|
-| `p, d, q` | `1, 1, 1` | Non-seasonal AR(1), differencing, MA(1) |
-| `P, D, Q` | `1, 1, 1` | Seasonal AR(1), seasonal differencing, seasonal MA(1) |
-| `s = 12` | 12 months | Annual seasonal period |
-
-**Output:** Point forecasts + **95% confidence intervals** computed via `get_forecast().conf_int()`, visualised as shaded bands around the forecast line.
-
-```python
-model = SARIMAX(param_data['ANN'], order=(1,1,1), seasonal_order=(1,1,1,12))
-model_fit = model.fit(disp=False)
-forecast_result = model_fit.get_forecast(steps=10)
-conf_int = forecast_result.conf_int()   # lower and upper 95% CI bounds
-```
-
-**Why SARIMA over ARIMA?** Climate data has annual seasonal cycles embedded in monthly resolution. SARIMA with `s=12` captures how Jan–Dec patterns repeat across years — producing narrower, more calibrated confidence intervals than plain ARIMA on annual averages.
-
----
-
-## 💡 Key Findings
-
-**Solar Irradiance (`ALLSKY_SFC_SW_DWN`):**
-- Honolulu receives consistently **2–3× higher** irradiance than Berlin year-round
-- Berlin shows strong seasonal variance (winter ~0.5 kWh/m²/day, summer ~5+ kWh/m²/day)
-- Honolulu's irradiance is stable within ±15% year-round — far more bankable for PV project finance
-
-**Wind Speed (`WS50M`):**
-- Berlin's 50m wind speeds are generally higher on an annual basis
-- Honolulu's trade winds produce a more **consistent** speed profile with lower seasonal variance
-- `WS50M_MAX` shows Berlin has more extreme wind events — relevant for turbine structural design
-
-**Temperature (`T2M`):**
-- Berlin's wider temperature range creates stronger heating/cooling demand seasonality
-- This seasonality is visible in SARIMA's wider confidence intervals for Berlin vs Honolulu
-
-**Correlation analysis:**
-- Strong positive correlation between `T2M` and `ALLSKY_SFC_SW_DWN` at both locations — warmer months are sunnier months
-- Negative correlation between `T2M` and `WS50M` at Berlin — wind speeds tend to be higher in cooler seasons
-
----
-
-## 🏗 Code Architecture
-
-The project uses a **shared utilities pattern** — all reusable logic is centralised in `utils.py`, keeping city-specific scripts thin and consistent. Adding a new city requires writing a single script of ~20 lines.
-
-```
-📦 Data-Analysis-for-Solar-and-WInd/
-│
-├── 📄 utils.py                    ← Core library (269 lines)
-│                                     Data loading, cleaning, EDA, ARIMA, SARIMA
-│
-├── 📄 Berlin_germany.py           ← Runs full pipeline for Berlin
-├── 📄 Honolulu_USA.py             ← Runs full pipeline for Honolulu
-├── 📄 compare_cities.py           ← Cross-city comparison and benchmark plots
-│
-├── 📊 Berlin_Germany.csv          ← Raw NASA POWER data (Berlin, ~43 years)
-├── 📊 Honolulu_USA.csv            ← Raw NASA POWER data (Honolulu, ~43 years)
-├── 📊 bdata.csv                   ← Cleaned/processed data for Berlin
-├── 📊 hdata.csv                   ← Cleaned/processed data for Honolulu
-│
-├── 📄 requirements.txt
-├── 📄 README.md
-└── 📄 LICENSE
-```
-
-**Design rationale:** City scripts import from `utils.py` rather than copy-pasting logic. Any fix to `remove_outliers()` or `sarima_forecast()` propagates to all city analyses automatically — a basic software engineering principle often skipped in data science projects.
-
----
-
-## 📚 API Reference — `utils.py`
-
-### Data Loading & Cleaning
-
-| Function | Signature | Description |
-|---|---|---|
-| `load_dataset` | `(filepath, skiprows=12)` | Load NASA POWER CSV, skipping 12-row metadata header |
-| `clean_dataset` | `(filepath, skiprows=12)` | Full pipeline: load → missing report → drop NaN → remove outliers |
-| `summarise_missing` | `(df)` | Per-column NaN count + percentage report, returns `pd.Series` |
-| `drop_missing` | `(df)` | Drop rows with any NaN; logs count removed |
-| `remove_outliers` | `(df, numeric_start_col=2, threshold=3)` | Z-score filter `\|z\| > 3.0` across all numeric columns simultaneously |
-| `identify_outliers_zscore` | `(series, threshold=3)` | Returns boolean mask where `True` = outlier row |
-
-### Visualisation
-
-| Function | Signature | Description |
-|---|---|---|
-| `plot_annual_trend` | `(df, parameter, city, ylabel=None)` | Line plot of annual average (`ANN`) per parameter |
-| `plot_monthly_trends` | `(df, city, value_col, ylabel)` | 12-series chart via `df.melt()`: one line per calendar month |
-| `plot_correlation_heatmap` | `(df, city)` | Pearson r heatmap, annotated, `coolwarm` palette |
-
-### Forecasting
-
-| Function | Signature | Returns |
-|---|---|---|
-| `arima_forecast` | `(data, parameter, city, order=(5,1,0), forecast_periods=10)` | `pd.Series` of forecast values |
-| `sarima_forecast` | `(data, parameter, city, order=(1,1,1), seasonal_order=(1,1,1,12), forecast_periods=10)` | `pd.DataFrame` with `Year` and `Forecasted_Value` columns |
-
----
-
-## 🚀 Quick Start
-
-### 1 — Clone
+### 1. Clone and install
 
 ```bash
-git clone https://github.com/AIMLDS7/Data-Analysis-for-Solar-and-WInd.git
-cd Data-Analysis-for-Solar-and-WInd
-```
+git clone https://github.com/AIMLDS7/Data-Analysis-for-Solar-and-Wind.git
+cd Data-Analysis-for-Solar-and-Wind
 
-### 2 — Install dependencies
+# Install package + Streamlit dashboard + dev tools
+pip install -e ".[app,dev]"
 
-```bash
+# Or install runtime requirements directly
 pip install -r requirements.txt
 ```
 
-Or manually:
+### 2. Launch the interactive Streamlit dashboard
 
 ```bash
-pip install pandas numpy matplotlib seaborn statsmodels scikit-learn
+streamlit run app.py
 ```
 
-### 3 — Run city analyses
+The dashboard lets you explore Berlin & Honolulu, upload any custom NASA POWER or Downloader CSV/Excel file, adjust turbine hub-height extrapolation, compare cities on shared-scale heatmaps, run ARIMA/SARIMA forecasts, and download forecast CSVs.
+
+### 3. Run via CLI (headless-safe PNG export)
 
 ```bash
-# Full pipeline for Berlin
-python Berlin_germany.py
+# Analyse a single city and save charts to outputs/berlin/
+python cli.py analyze --csv Berlin_Germany.csv --city "Berlin, Germany" --output-dir outputs/berlin
 
-# Full pipeline for Honolulu
-python Honolulu_USA.py
+# Compare Berlin vs Honolulu across all 4 parameters
+python cli.py compare --output-dir outputs/comparison
 
-# Cross-city comparison plots
-python compare_cities.py
+# Compare any two custom datasets (NASA monthly CSV or Downloader CSV/XLSX)
+python cli.py compare \
+  --city-a-csv Berlin_Germany.csv --city-a "Berlin, Germany" \
+  --city-b-csv NASA_RE_48.2082_16.3738_2020-01-01_2025-12-31.csv --city-b "Vienna, Austria" \
+  --output-dir outputs/berlin_vs_vienna
 ```
 
-### 4 — Use `utils.py` directly in your own script
+Legacy city scripts still work directly from any working directory:
+
+```bash
+python Berlin_germany.py --output-dir outputs/berlin
+python Honolulu_USA.py --output-dir outputs/honolulu
+python compare_cities.py --output-dir outputs/comparison
+```
+
+### 4. Run tests and linting
+
+```bash
+ruff check .
+MPLBACKEND=Agg pytest
+```
+
+---
+
+## Integrating with `NASA_POWER_Hourly_Climate_Data_Downloader_Global` (Option B)
+
+This repo is intentionally kept decoupled from live NASA POWER HTTP download logic so [`AIMLDS7/NASA_POWER_Hourly_Climate_Data_Downloader_Global`](https://github.com/AIMLDS7/NASA_POWER_Hourly_Climate_Data_Downloader_Global) can stay a standalone data-acquisition repo shared across multiple energy projects.
+
+`solar_wind.io` natively bridges both formats:
+
+- **CSV / Excel exports:** Pass any `NASA_{COMMUNITY}_{LAT}_{LON}_{START}_{END}.csv` or `.xlsx` file directly to `load_dataset()`, `load_downloader_export()`, `cli.py`, or the Streamlit sidebar uploader. Hourly solar irradiance (`W/m²`) is automatically converted to daily-mean `kW-hr/m²/day`, `-999` values become `NaN`, and `WS50M_MAX` is derived automatically if `WS50M` is present.
+- **Direct Python DataFrame bridge:** Once the Downloader repo is packaged as an importable module, feed its wide `DateTime_UTC` DataFrame straight into `solar_wind`:
 
 ```python
-from utils import clean_dataset, arima_forecast, sarima_forecast
+from solar_wind import (
+    from_downloader_dataframe,
+    load_downloader_export,
+    fit_sarima_forecast,
+)
 
-# Load and clean
-df = clean_dataset('Berlin_Germany.csv')
+# Option 1: Load a CSV or Excel export from the Downloader repo
+vienna_df = load_downloader_export("NASA_RE_48.2082_16.3738_2020-01-01_2025-12-31.csv")
 
-# ARIMA: forecast temperature 10 years ahead
-arima_forecast(df, parameter='T2M', city='Berlin')
+# Option 2: Adapt an in-memory DataFrame from an external downloader package
+# wide_df = nasa_power_downloader.fetch(latitude=48.2082, longitude=16.3738, ...)
+# vienna_df = from_downloader_dataframe(wide_df)
 
-# SARIMA: forecast solar irradiance with confidence intervals
-sarima_forecast(df, parameter='ALLSKY_SFC_SW_DWN', city='Berlin')
+result = fit_sarima_forecast(vienna_df, parameter="ALLSKY_SFC_SW_DWN", city="Vienna, Austria")
+print(f"Holdout RMSE: {result.rmse:.3f}")
 ```
 
 ---
 
-## ⚙️ Technical Decisions
+## Dependencies
 
-**Why Z-score threshold of 3.0?**
-The empirical rule states ~99.7% of normally distributed data falls within 3 standard deviations of the mean. Climate parameters are approximately normally distributed annually, so `|z| > 3` flags genuine anomalies (measurement errors, data artefacts) rather than natural extremes. A threshold of 2.0 would remove too many valid high/low years.
-
-**Why `skiprows=12` for NASA POWER CSVs?**
-NASA POWER exports include a 12-line metadata header (project info, coordinates, temporal coverage, units). `skiprows=12` drops exactly this header to land on the column row — without it, `read_csv()` misparses the metadata as data.
-
-**Why ARIMA `(5,1,0)` specifically?**
-`p=5` captures up to 5 years of autocorrelation in annual climate data — appropriate for slow-moving variables that exhibit multi-year persistence (e.g. ENSO cycles affect temperature for 2–5 years). `d=1` removes the linear warming trend. `q=0` was selected because residuals showed no significant moving-average structure after AR and differencing.
-
-**Why annual averages (`ANN`) for modelling?**
-Working on `ANN` targets the slower inter-annual trend — the most policy-relevant signal for renewable resource assessment. Monthly-resolution modelling would require more sophisticated seasonal decomposition before ARIMA could be applied cleanly; SARIMA with `s=12` addresses this for the seasonal component.
-
-**Why a shared `utils.py`?**
-DRY principle (Don't Repeat Yourself). Any change to the cleaning pipeline or model order applies to all cities in one edit. It also makes the code unit-testable independently of city-specific data files.
-
----
-
-## ⚠️ Limitations & Future Work
-
-**Current limitations:**
-
-| Limitation | Impact |
-|---|---|
-| Annual `ANN` averages used for ARIMA | Masks intra-year variation; monthly-resolution models would be more granular |
-| Fixed ARIMA/SARIMA orders | `(5,1,0)` and `(1,1,1)(1,1,1,12)` not auto-tuned per parameter |
-| No stationarity testing (ADF/KPSS) | Differencing order `d=1` assumed rather than statistically verified |
-| No backtesting / walk-forward validation | Forecast accuracy on held-out years not quantified |
-| 50m wind speed vs modern turbine heights | `WS50M` understates resource for 100m+ hub-height turbines |
-
-**Planned improvements:**
-
-- [ ] ADF / KPSS stationarity test to validate differencing order before model fit
-- [ ] AIC/BIC grid search over `(p,d,q)` to auto-select best ARIMA order per parameter
-- [ ] Walk-forward validation: rolling-window test on last 10 years to quantify RMSE
-- [ ] Wind speed extrapolation to 100m using the power law profile: `WS100 = WS50 × (100/50)^α`
-- [ ] Interactive Plotly visualisations to replace static Matplotlib charts
-- [ ] `compare_cities.py` documentation and usage examples in README
-
----
-
-## 📦 Dependencies
+All lower bounds match `pyproject.toml` and `requirements.txt` (Python 3.10+):
 
 | Package | Version | Role |
 |---|---|---|
-| `pandas` | ≥ 1.3 | Data loading, reshaping, `melt()` for long-format plotting |
-| `numpy` | ≥ 1.21 | Z-score computation, array operations |
-| `matplotlib` | ≥ 3.4 | All visualisations |
-| `seaborn` | ≥ 0.11 | `lineplot()`, `heatmap()`, statistical styling |
-| `statsmodels` | ≥ 0.13 | `ARIMA`, `SARIMAX`, `get_forecast()`, `conf_int()` |
-| `scikit-learn` | ≥ 1.0 | `mean_squared_error` for model evaluation |
-
-See `requirements.txt` for pinned versions.
+| `pandas` | ≥ 2.0.0 | Data loading, schema adaptation, reshaping |
+| `numpy` | ≥ 1.24.0 | Numerical arrays & Z-score computation |
+| `matplotlib` | ≥ 3.7.0 | Static & headless-exported visualisations |
+| `seaborn` | ≥ 0.13.0 | Line plots, box plots, shared-scale heatmaps |
+| `statsmodels` | ≥ 0.14.0 | Annual `ARIMA` & Monthly `SARIMAX` with 95% CIs |
+| `scikit-learn` | ≥ 1.3.0 | Holdout `RMSE` & `MAE` forecast validation |
+| `openpyxl` | ≥ 3.1.0 | Reading Excel (`.xlsx`) Downloader exports |
+| `streamlit` | ≥ 1.35.0 | Interactive dashboard (`app.py`, optional `[app]` extra) |
 
 ---
 
-<div align="center">
-<img src="https://capsule-render.vercel.app/api?type=waving&color=0:0d2137,50:1a3a5c,100:0a1628&height=100&section=footer" width="100%"/>
-**Built with 🌞 NASA POWER · 📈 statsmodels · 🐼 Pandas · 📊 Matplotlib · 🌍 Berlin & Honolulu**
+## License
 
-*Understanding climate to build a cleaner energy future.*
-
-[![GitHub](https://img.shields.io/badge/GitHub-AIMLDS7-181717?style=flat-square&logo=github)](https://github.com/AIMLDS7)
-
-</div>
-"
+Distributed under the MIT License. See [`LICENSE`](LICENSE) for details.

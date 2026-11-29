@@ -1,269 +1,145 @@
-"""
-utils.py - Shared utility functions for solar and wind data analysis.
+"""Backwards-compatible utility facade re-exporting ``solar_wind`` helpers.
 
-All reusable logic for data loading, cleaning, visualisation, and
-time-series forecasting lives here so that city-specific scripts stay
-short and consistent.
+All core loading, cleaning, analysis, plotting, and forecasting logic now lives
+in the ``solar_wind`` package. This module preserves the original public helper
+names so existing notebooks and scripts continue to work cleanly.
 """
+
+from __future__ import annotations
+
+from pathlib import Path
 
 import pandas as pd
-import numpy as np
-import matplotlib.pyplot as plt
-import seaborn as sns
-from statsmodels.tsa.arima.model import ARIMA
-from statsmodels.tsa.statespace.sarimax import SARIMAX
-from sklearn.metrics import mean_squared_error
 
-# ---------------------------------------------------------------------------
-# Column name constants
-# ---------------------------------------------------------------------------
-
-MONTH_COLS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN',
-                            'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC']
-
-PARAM_LABELS = {
-      'T2M':             'Temperature at 2 Meters (°C)',
-      'WS50M':           'Wind Speed at 50 Meters (m/s)',
-      'WS50M_MAX':       'Maximum Wind Speed at 50 Meters (m/s)',
-      'ALLSKY_SFC_SW_DWN': 'Solar Irradiance (kW-hr/m²/day)',
-}
-
-# ---------------------------------------------------------------------------
-# Task 1 – Data loading and cleaning
-# ---------------------------------------------------------------------------
-
-def load_dataset(filepath, skiprows=12):
-      """Load a NASA POWER CSV, skipping the metadata header rows."""
-      df = pd.read_csv(filepath, skiprows=skiprows)
-      print(f"Loaded '{filepath}': {df.shape[0]} rows, {df.shape[1]} columns.")
-      return df
-
-
-def summarise_missing(df):
-      """Print a missing-value report and return the counts."""
-      missing = df.isna().sum()
-      pct = (missing / len(df)) * 100
-      report = pd.DataFrame({'missing_count': missing, 'missing_pct': pct})
-      print("\nMissing value report:")
-      print(report[report['missing_count'] > 0].to_string() or "  No missing values.")
-      return missing
-
-
-def drop_missing(df):
-      """Drop rows with any NaN values and report how many were removed."""
-      before = len(df)
-      cleaned = df.dropna()
-      removed = before - len(cleaned)
-      print(f"Dropped {removed} rows with NaN values ({removed/before*100:.1f}%).")
-      return cleaned
+from solar_wind.cleaning import (
+    clean_dataset,
+    drop_missing,
+    flag_outliers,
+    identify_outliers_zscore,
+    missing_report,
+    remove_outliers,
+    summarise_missing,
+)
+from solar_wind.constants import (
+    DEFAULT_ARIMA_ORDER,
+    DEFAULT_FORECAST_YEARS,
+    DEFAULT_SARIMA_ORDER,
+    DEFAULT_SARIMA_SEASONAL_ORDER,
+    MONTH_COLS,
+    PARAM_LABELS,
+    get_param_label,
+)
+from solar_wind.forecasting import (
+    ForecastResult,
+    fit_arima_forecast,
+    fit_sarima_forecast,
+)
+from solar_wind.io import (
+    from_downloader_dataframe,
+    load_dataset,
+    load_downloader_export,
+    load_from_external_downloader,
+    load_nasa_power_monthly_csv,
+    to_annual_wide,
+    to_monthly_wide,
+)
+from solar_wind.plotting import (
+    plot_annual_trend,
+    plot_correlation_heatmap,
+    plot_forecast,
+    plot_monthly_trends,
+)
 
 
-def identify_outliers_zscore(series, threshold=3):
-      """Return a boolean mask where True marks outlier rows (|z| > threshold)."""
-      z_scores = np.abs((series - series.mean()) / series.std())
-      return z_scores > threshold
-
-
-def remove_outliers(df, numeric_start_col=2, threshold=3):
-      """
-          Remove rows that are outliers in *any* numeric column.
-              numeric_start_col: column index where numeric data begins (default 2,
-                                     skipping YEAR and PARAMETER).
-                                         """
-      numeric_cols = df.columns[numeric_start_col:]
-      outlier_flags = pd.DataFrame(False, index=df.index, columns=numeric_cols)
-      for col in numeric_cols:
-                outlier_flags[col] = identify_outliers_zscore(df[col], threshold)
-
-      outliers_per_col = outlier_flags.sum()
-      print("\nOutliers detected per column:")
-      print(outliers_per_col[outliers_per_col > 0].to_string() or "  None.")
-
-    mask = outlier_flags.any(axis=1)
-    cleaned = df[~mask]
-    print(f"Removed {mask.sum()} outlier rows. {len(cleaned)} rows remaining.")
-    return cleaned
-
-
-def clean_dataset(filepath, skiprows=12):
-      """Full pipeline: load → report missing → drop NaN → remove outliers."""
-      df = load_dataset(filepath, skiprows=skiprows)
-      num_samples, num_features = df.shape
-      print(f"Features: {num_features}, Samples: {num_samples}")
-      print("\nColumn dtypes:")
-      print(df.dtypes.to_string())
-      summarise_missing(df)
-      df = drop_missing(df)
-      df = remove_outliers(df)
-      return df
-
-# ---------------------------------------------------------------------------
-# Task 2 – Visualisation helpers
-# ---------------------------------------------------------------------------
-
-def plot_annual_trend(df, parameter, city, ylabel=None):
-      """Line plot of the annual (ANN) average for a given PARAMETER."""
-      subset = df[df['PARAMETER'] == parameter]
-      if subset.empty:
-                print(f"Warning: no data found for PARAMETER='{parameter}'.")
-                return
-            label = ylabel or PARAM_LABELS.get(parameter, parameter)
-    plt.figure(figsize=(14, 8))
-    sns.lineplot(x='YEAR', y='ANN', data=subset)
-    plt.title(f'Yearly Average {label} – {city}')
-    plt.xlabel('Year')
-    plt.ylabel(label)
-    plt.grid(True)
-    plt.tight_layout()
-    plt.show()
-
-
-def plot_monthly_trends(df, city, value_col='ANN', ylabel='Value'):
-      """Multi-line plot with one line per month across all years."""
-    present_months = [c for c in MONTH_COLS if c in df.columns]
-    monthly_data = df.melt(
-              id_vars=['YEAR'],
-              value_vars=present_months,
-              var_name='Month',
-              value_name=value_col,
+def arima_forecast(
+    data: pd.DataFrame,
+    parameter: str,
+    city: str,
+    order: tuple[int, int, int] = DEFAULT_ARIMA_ORDER,
+    forecast_periods: int = DEFAULT_FORECAST_YEARS,
+    holdout_years: int = 5,
+    save_path: str | Path | None = None,
+    show: bool = False,
+) -> pd.DataFrame:
+    """Fit an annual ARIMA model, optionally plot it, and return the forecast DataFrame."""
+    result = fit_arima_forecast(
+        data,
+        parameter=parameter,
+        city=city,
+        order=order,
+        forecast_years=forecast_periods,
+        holdout_years=holdout_years,
     )
-    plt.figure(figsize=(16, 10))
-    sns.lineplot(x='YEAR', y=value_col, hue='Month',
-                                  data=monthly_data, palette='tab10')
-    plt.title(f'Monthly Average {ylabel} Across Years – {city}')
-    plt.xlabel('Year')
-    plt.ylabel(ylabel)
-    plt.legend(title='Month', bbox_to_anchor=(1.05, 1), loc='upper left')
-    plt.grid(True)
-    plt.tight_layout()
-    plt.show()
+    if show or save_path is not None:
+        plot_forecast(result, save_path=save_path, show=show)
+
+    label = get_param_label(parameter)
+    rmse_text = f" (Holdout RMSE={result.rmse:.3f})" if result.rmse is not None else ""
+    print(f"\nARIMA{order} forecast for {label} at {city}{rmse_text}:")
+    print(result.forecast_df[["Year", "Forecast", "Lower_CI", "Upper_CI"]].to_string(index=False))
+    return result.forecast_df
 
 
-def plot_correlation_heatmap(df, city):
-      """Heatmap of Pearson correlation between numeric columns."""
-    numeric_data = df.select_dtypes(include=[np.number])
-    corr = numeric_data.corr()
-    plt.figure(figsize=(12, 8))
-    sns.heatmap(corr, annot=True, cmap='coolwarm', linewidths=0.5, fmt='.2f')
-    plt.title(f'Correlation Matrix of Features – {city}')
-    plt.tight_layout()
-    plt.show()
-
-# ---------------------------------------------------------------------------
-# Task 3 – ARIMA forecasting
-# ---------------------------------------------------------------------------
-
-def arima_forecast(data, parameter, city, order=(5, 1, 0), forecast_periods=10):
-      """
-          Fit an ARIMA model on the ANN column for the given PARAMETER and plot
-              a forecast.
-
-                  Parameters
-                      ----------
-                          data : pd.DataFrame  cleaned DataFrame containing PARAMETER and YEAR columns
-                              parameter : str      value in the PARAMETER column to model
-                                  city : str           used in plot titles
-                                      order : tuple        (p, d, q) for ARIMA
-                                          forecast_periods : int  number of years to forecast ahead
-                                              """
-    param_data = data[data['PARAMETER'] == parameter].copy()
-    if param_data.empty:
-              print(f"Warning: no data for PARAMETER='{parameter}'. Skipping ARIMA.")
-              return
-
-    param_data.set_index('YEAR', inplace=True)
-    label = PARAM_LABELS.get(parameter, parameter)
-
-    model = ARIMA(param_data['ANN'], order=order)
-    model_fit = model.fit()
-
-    forecast = model_fit.forecast(steps=forecast_periods)
-    forecast_index = np.arange(
-              param_data.index[-1] + 1,
-              param_data.index[-1] + 1 + forecast_periods,
+def sarima_forecast(
+    data: pd.DataFrame,
+    parameter: str,
+    city: str,
+    order: tuple[int, int, int] = DEFAULT_SARIMA_ORDER,
+    seasonal_order: tuple[int, int, int, int] = DEFAULT_SARIMA_SEASONAL_ORDER,
+    forecast_periods: int = DEFAULT_FORECAST_YEARS,
+    holdout_years: int = 3,
+    save_path: str | Path | None = None,
+    show: bool = False,
+) -> pd.DataFrame:
+    """Fit a monthly SARIMA (``s=12``) model, optionally plot it, and return the forecast DataFrame."""
+    result = fit_sarima_forecast(
+        data,
+        parameter=parameter,
+        city=city,
+        order=order,
+        seasonal_order=seasonal_order,
+        forecast_years=forecast_periods,
+        holdout_years=holdout_years,
     )
+    if show or save_path is not None:
+        plot_forecast(result, history_tail_years=15, save_path=save_path, show=show)
 
-    plt.figure(figsize=(14, 8))
-    plt.plot(param_data.index, param_data['ANN'], label='Historical Data')
-    plt.plot(forecast_index, forecast, label='Forecast', linestyle='--', color='orange')
-    plt.title(f'ARIMA Forecast – {label} – {city}')
-    plt.xlabel('Year')
-    plt.ylabel(label)
-    plt.legend()
-    plt.grid(True)
-    plt.tight_layout()
-    plt.show()
-
-    print(f"\nARIMA forecast values for {label} at {city}:")
-    print(forecast.to_string())
-    return forecast
-
-# ---------------------------------------------------------------------------
-# Task 4 – SARIMA forecasting
-# ---------------------------------------------------------------------------
-
-def sarima_forecast(data, parameter, city,
-                                        order=(1, 1, 1),
-                                        seasonal_order=(1, 1, 1, 12),
-                                        forecast_periods=10):
-                                              """
-                                                  Fit a SARIMA model on the ANN column for the given PARAMETER and plot
-                                                      a forecast with the historical data.
-
-                                                          Parameters
-                                                              ----------
-                                                                  data : pd.DataFrame  cleaned DataFrame
-                                                                      parameter : str      value in the PARAMETER column to model
-                                                                          city : str           used in plot titles
-                                                                              order : tuple        (p, d, q) for SARIMA non-seasonal component
-                                                                                  seasonal_order : tuple  (P, D, Q, s) seasonal component
-                                                                                      forecast_periods : int  years to forecast
-                                                                                          """
-                                              param_data = data[data['PARAMETER'] == parameter].copy()
-                                              if param_data.empty:
-                                                        print(f"Warning: no data for PARAMETER='{parameter}'. Skipping SARIMA.")
-                                                        return
-
-                                              param_data.set_index('YEAR', inplace=True)
-                                              label = PARAM_LABELS.get(parameter, parameter)
-
-    model = SARIMAX(param_data['ANN'], order=order,
-                                        seasonal_order=seasonal_order)
-    model_fit = model.fit(disp=False)
-
-    forecast_result = model_fit.get_forecast(steps=forecast_periods)
-    forecast_index = np.arange(
-              param_data.index[-1] + 1,
-              param_data.index[-1] + 1 + forecast_periods,
+    label = get_param_label(parameter)
+    rmse_text = f" (Holdout RMSE={result.rmse:.3f})" if result.rmse is not None else ""
+    print(f"\nMonthly SARIMA{order}x{seasonal_order} forecast for {label} at {city}{rmse_text}:")
+    annual_summary = (
+        result.forecast_df.groupby("Year")[["Forecast", "Lower_CI", "Upper_CI"]]
+        .mean()
+        .reset_index()
     )
-    forecast_values = forecast_result.predicted_mean
-    conf_int = forecast_result.conf_int()
+    print(annual_summary.to_string(index=False))
+    return result.forecast_df
 
-    combined = pd.concat([
-              param_data['ANN'],
-              pd.Series(forecast_values.values, index=forecast_index),
-    ])
 
-    plt.figure(figsize=(14, 8))
-    plt.plot(param_data.index, param_data['ANN'], label='Historical Data')
-    plt.plot(forecast_index, forecast_values.values,
-                          label=f'{forecast_periods}-Year Forecast', linestyle='--', color='orange')
-    plt.fill_between(forecast_index,
-                                          conf_int.iloc[:, 0].values,
-                                          conf_int.iloc[:, 1].values,
-                                          alpha=0.2, color='orange', label='95% CI')
-    plt.title(f'SARIMA Forecast – {label} – {city}')
-    plt.xlabel('Year')
-    plt.ylabel(label)
-    plt.legend()
-    plt.grid(True)
-    plt.tight_layout()
-    plt.show()
-
-    forecast_df = pd.DataFrame({
-              'Year': forecast_index,
-              'Forecasted_Value': forecast_values.values,
-    })
-    print(f"\nSARIMA forecast values for {label} at {city}:")
-    print(forecast_df.to_string(index=False))
-    return forecast_df
+__all__ = [
+    "MONTH_COLS",
+    "PARAM_LABELS",
+    "ForecastResult",
+    "arima_forecast",
+    "clean_dataset",
+    "drop_missing",
+    "fit_arima_forecast",
+    "fit_sarima_forecast",
+    "flag_outliers",
+    "from_downloader_dataframe",
+    "identify_outliers_zscore",
+    "load_dataset",
+    "load_downloader_export",
+    "load_from_external_downloader",
+    "load_nasa_power_monthly_csv",
+    "missing_report",
+    "plot_annual_trend",
+    "plot_correlation_heatmap",
+    "plot_forecast",
+    "plot_monthly_trends",
+    "remove_outliers",
+    "sarima_forecast",
+    "summarise_missing",
+    "to_annual_wide",
+    "to_monthly_wide",
+]

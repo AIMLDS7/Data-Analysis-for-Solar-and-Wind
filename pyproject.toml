@@ -1,0 +1,48 @@
+[build-system]
+requires = ["setuptools>=66.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "solar-wind-climate-analysis"
+version = "1.0.0"
+description = "NASA POWER solar and wind climate analysis, city benchmarking, and ARIMA/SARIMA forecasting."
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+dependencies = [
+    "pandas>=2.0.0",
+    "numpy>=1.24.0",
+    "matplotlib>=3.7.0",
+    "seaborn>=0.13.0",
+    "statsmodels>=0.14.0",
+    "scikit-learn>=1.3.0",
+    "openpyxl>=3.1.0",
+]
+
+[project.optional-dependencies]
+app = [
+    "streamlit>=1.35.0",
+]
+dev = [
+    "pytest>=8.0.0",
+    "ruff>=0.6.0",
+]
+
+[project.scripts]
+solar-wind = "solar_wind.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["solar_wind*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "W"]
+ignore = ["E501"]
