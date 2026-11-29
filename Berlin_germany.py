@@ -1,90 +1,55 @@
-"""
-Berlin_germany.py - Solar and wind data analysis for Berlin, Germany.
+"""Berlin, Germany solar and wind climate analysis entrypoint."""
 
-Tasks performed:
-    1. Data overview and cleaning
-        2. Time series visualisation
-            3. ARIMA forecasting
-                4. SARIMA forecasting
+from __future__ import annotations
 
-                Data source: NASA POWER (Berlin_Germany.csv, skiprows=12)
-                """
+import argparse
+from collections.abc import Sequence
+from pathlib import Path
 
-from utils import (
-    clean_dataset,
-    plot_annual_trend,
-    plot_monthly_trends,
-    plot_correlation_heatmap,
-    arima_forecast,
-    sarima_forecast,
-)
+from solar_wind.constants import DEFAULT_FORECAST_YEARS
+from solar_wind.pipeline import run_city_analysis
 
-# ---------------------------------------------------------------------------
-# Configuration
-# ---------------------------------------------------------------------------
+BASE_DIR = Path(__file__).resolve().parent
+CSV_FILE = BASE_DIR / "Berlin_Germany.csv"
+CITY = "Berlin, Germany"
 
-CSV_FILE = 'Berlin_Germany.csv'
-CITY     = 'Berlin, Germany'
 
-PARAMETERS = ['T2M', 'WS50M', 'WS50M_MAX', 'ALLSKY_SFC_SW_DWN']
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=f"Run solar & wind analysis for {CITY}.")
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=None,
+        help="Directory to save output PNG charts (headless-safe).",
+    )
+    parser.add_argument(
+        "--show",
+        action="store_true",
+        help="Display interactive Matplotlib windows.",
+    )
+    parser.add_argument(
+        "--forecast-years",
+        type=int,
+        default=DEFAULT_FORECAST_YEARS,
+        help="Forecast horizon in years.",
+    )
+    parser.add_argument(
+        "--skip-forecasts",
+        action="store_true",
+        help="Skip ARIMA and SARIMA forecasting.",
+    )
+    args = parser.parse_args(argv)
 
-ARIMA_ORDER         = (5, 1, 0)
-SARIMA_ORDER        = (1, 1, 1)
-SARIMA_SEASONAL     = (1, 1, 1, 12)
-FORECAST_PERIODS    = 10
+    run_city_analysis(
+        csv_path=CSV_FILE,
+        city=CITY,
+        output_dir=args.output_dir,
+        show=args.show,
+        forecast_years=args.forecast_years,
+        run_forecasts=not args.skip_forecasts,
+    )
+    return 0
 
-# ---------------------------------------------------------------------------
-# Task 1: Data overview and cleaning
-# ---------------------------------------------------------------------------
 
-print("=" * 60)
-print(f"Task 1: Data Overview and Cleaning – {CITY}")
-print("=" * 60)
-
-data = clean_dataset(CSV_FILE)
-
-# ---------------------------------------------------------------------------
-# Task 2: Time series visualisation
-# ---------------------------------------------------------------------------
-
-print("\n" + "=" * 60)
-print(f"Task 2: Time Series Visualisation – {CITY}")
-print("=" * 60)
-
-# Annual trend for each parameter
-for param in PARAMETERS:
-        plot_annual_trend(data, param, CITY)
-
-# Monthly breakdown (temperature)
-plot_monthly_trends(data[data['PARAMETER'] == 'T2M'], CITY,
-                                        value_col='Temperature', ylabel='Temperature (°C)')
-
-# Correlation heatmap
-plot_correlation_heatmap(data, CITY)
-
-# ---------------------------------------------------------------------------
-# Task 3: ARIMA forecasting
-# ---------------------------------------------------------------------------
-
-print("\n" + "=" * 60)
-print(f"Task 3: ARIMA Forecasting – {CITY}")
-print("=" * 60)
-
-for param in PARAMETERS:
-        arima_forecast(data, param, CITY,
-                                          order=ARIMA_ORDER,
-                                          forecast_periods=FORECAST_PERIODS)
-
-# ---------------------------------------------------------------------------
-# Task 4: SARIMA forecasting
-# ---------------------------------------------------------------------------
-
-print("\n" + "=" * 60)
-print(f"Task 4: SARIMA Forecasting – {CITY}")
-print("=" * 60)
-
-for param in PARAMETERS:
-        sarima_forecast(data, param, CITY,
-                                            order=SARIMA_ORDER,
-                                            seasonal_order=SARIMA_SEASONAL,
-                                            forecast_periods=FORECAST_PERIODS)
+if __name__ == "__main__":
+    raise SystemExit(main())
