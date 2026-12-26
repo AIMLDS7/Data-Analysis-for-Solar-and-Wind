@@ -6,7 +6,7 @@
 
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 [![SciPy](https://img.shields.io/badge/Core-NumPy%20%7C%20SciPy%20%7C%20Pandas-0C55A5?style=flat-square)](https://scipy.org/)
-[![Streamlit](https://img.shields.io/badge/Dashboard-Streamlit-FF4B4B?style=flat-square&logo=streamlit&logoColor=white)](https://streamlit.io/)
+[![Live dashboard](https://img.shields.io/badge/Live%20dashboard-Open-FF4B4B?style=flat-square&logo=streamlit&logoColor=white)](https://data-analysis-for-solar-and-wind.streamlit.app/)
 [![NASA POWER](https://img.shields.io/badge/Data-NASA%20POWER-FC3D21?style=flat-square&logo=nasa&logoColor=white)](https://power.larc.nasa.gov/)
 [![License](https://img.shields.io/badge/License-MIT-22C55E?style=flat-square)](LICENSE)
 
@@ -164,7 +164,7 @@ streamlit run app.py
 
 ## Publish the dashboard on Streamlit Community Cloud
 
-The command above starts a local server. To get a shareable `.streamlit.app` URL:
+**Live dashboard:** [data-analysis-for-solar-and-wind.streamlit.app](https://data-analysis-for-solar-and-wind.streamlit.app/).\n\nThe command above starts a local server. To redeploy or update the public app:
 
 1. Open [Streamlit Community Cloud](https://share.streamlit.io/) and choose **Create app**.
 2. Select repository `AIMLDS7/Data-Analysis-for-Solar-and-Wind`.
@@ -172,7 +172,7 @@ The command above starts a local server. To get a shareable `.streamlit.app` URL
 4. Deploy. The app uses the bundled Berlin and Honolulu CSVs and needs no secrets.
 5. Copy the generated app URL to share the live dashboard.
 
-If the repository or file is not suggested automatically, enter these values manually. Streamlit assigns the public app URL during deployment; the GitHub repository URL is not the live dashboard URL.
+If the repository or file is not suggested automatically, enter these values manually. Streamlit will rebuild the public app when you push changes to the selected branch.
 
 ---
 
