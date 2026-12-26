@@ -158,9 +158,21 @@ python cli.py forecast --csv Berlin_Germany.csv --city "Berlin, Germany" --param
 python cli.py report   --csv Berlin_Germany.csv --city "Berlin, Germany" --output-dir outputs/report
 python cli.py eval
 
-# Launch 5-tab interactive Streamlit dashboard
+# Run the 5-tab dashboard locally
 streamlit run app.py
 ```
+
+## Publish the dashboard on Streamlit Community Cloud
+
+The command above starts a local server. To get a shareable `.streamlit.app` URL:
+
+1. Open [Streamlit Community Cloud](https://share.streamlit.io/) and choose **Create app**.
+2. Select repository `AIMLDS7/Data-Analysis-for-Solar-and-Wind`.
+3. Set branch to `main` and the app file to `app.py`.
+4. Deploy. The app uses the bundled Berlin and Honolulu CSVs and needs no secrets.
+5. Copy the generated app URL to share the live dashboard.
+
+If the repository or file is not suggested automatically, enter these values manually. Streamlit assigns the public app URL during deployment; the GitHub repository URL is not the live dashboard URL.
 
 ---
 
