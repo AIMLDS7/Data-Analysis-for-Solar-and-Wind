@@ -1,4 +1,4 @@
-"""Shared constants for NASA POWER solar and wind climate analysis."""
+"""Shared constants and physical parameters for NASA POWER solar and wind analysis."""
 
 from __future__ import annotations
 
@@ -22,6 +22,7 @@ MONTH_COLS: list[str] = [
 ]
 
 MONTH_TO_NUM: dict[str, int] = {month: idx for idx, month in enumerate(MONTH_COLS, start=1)}
+DAYS_IN_MONTH_NON_LEAP: tuple[int, ...] = (31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
 
 REQUIRED_LONG_COLS: tuple[str, ...] = ("PARAMETER", "YEAR", *MONTH_COLS, "ANN")
 
@@ -47,6 +48,61 @@ IRRADIANCE_PARAMS: frozenset[str] = frozenset(
 )
 
 NASA_MISSING_VALUES: tuple[float, ...] = (-999, -999.0)
+
+# Physical plausibility bounds for NASA POWER surface climate variables.
+# Bounds are intentionally wide enough to never reject true Earth extremes.
+PHYSICAL_BOUNDS: dict[str, tuple[float | None, float | None]] = {
+    "T2M": (-90.0, 60.0),
+    "T2MDEW": (-100.0, 45.0),
+    "T2MWET": (-90.0, 45.0),
+    "WS10M": (0.0, 90.0),
+    "WS50M": (0.0, 100.0),
+    "WS50M_MAX": (0.0, 120.0),
+    "WD10M": (0.0, 360.0),
+    "WD50M": (0.0, 360.0),
+    "ALLSKY_SFC_SW_DWN": (0.0, 12.0),
+    "CLRSKY_SFC_SW_DWN": (0.0, 13.5),
+    "ALLSKY_SFC_SW_DNI": (0.0, 16.0),
+    "ALLSKY_SFC_SW_DIFF": (0.0, 9.0),
+    "RH2M": (0.0, 100.0),
+    "QV2M": (0.0, 40.0),
+    "PS": (30.0, 110.0),
+    "PRECTOTCORR": (0.0, 500.0),
+}
+
+# Physical constants (SI units, ISA 1976 / FAO-56 / Duffie & Beckman)
+STANDARD_AIR_DENSITY_KG_M3: float = 1.225
+SEA_LEVEL_PRESSURE_PA: float = 101_325.0
+SEA_LEVEL_TEMP_K: float = 288.15
+TEMP_LAPSE_RATE_K_M: float = 0.0065
+GAS_CONSTANT_DRY_AIR: float = 287.058  # J/(kg·K)
+GRAVITY_M_S2: float = 9.80665
+DRY_AIR_MOLAR_MASS: float = 0.0289644  # kg/mol
+UNIVERSAL_GAS_CONSTANT: float = 8.3144598  # J/(mol·K)
+SOLAR_CONSTANT_MJ_M2_MIN: float = 0.0820  # FAO-56 Eq. 21
+SOLAR_CONSTANT_W_M2: float = 1361.0  # Kopp & Lean (2011)
+MJ_PER_KWH: float = 3.6
+KELVIN_OFFSET: float = 273.15
+
+# WMO standard climate normal baseline period (1991-2020)
+WMO_BASELINE_PERIOD: tuple[int, int] = (1991, 2020)
+
+# Surface roughness lengths z0 (m) for logarithmic wind profile (European Wind Atlas / IEC)
+ROUGHNESS_CLASSES: dict[str, float] = {
+    "water_offshore": 0.0002,
+    "open_grass_airport": 0.03,
+    "agricultural_open": 0.055,
+    "farmland_hedgerows": 0.10,
+    "scattered_trees_villages": 0.25,
+    "forest_suburban": 0.50,
+    "dense_urban": 1.00,
+}
+
+# Reference city coordinates for bundled CSVs (fallback if header is stripped)
+KNOWN_CITY_COORDS: dict[str, tuple[float, float, float]] = {
+    "Berlin, Germany": (52.52, 13.405, 48.98),
+    "Honolulu, USA": (21.3099, -157.8581, 78.06),
+}
 
 PARAM_LABELS: dict[str, str] = {
     "T2M": "Temperature at 2 Meters (°C)",
@@ -100,3 +156,8 @@ SAMPLE_CITY_FILES: dict[str, Path] = {
 def get_param_label(parameter: str) -> str:
     """Return a human-readable axis/chart label for a NASA POWER parameter."""
     return PARAM_LABELS.get(parameter, parameter)
+
+
+def get_param_unit(parameter: str) -> str:
+    """Return the physical unit string for a NASA POWER parameter."""
+    return PARAM_UNITS.get(parameter, "")

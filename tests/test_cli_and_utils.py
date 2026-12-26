@@ -32,7 +32,7 @@ def test_utils_backwards_compatible_api() -> None:
     assert len(sarima_df) == 24
 
 
-def test_cli_analyze_and_compare_save_plots_headlessly(tmp_path: Path) -> None:
+def test_cli_analyze_compare_resource_forecast_and_report(tmp_path: Path) -> None:
     out_analyze = tmp_path / "berlin"
     rc = cli.main(
         [
@@ -50,8 +50,8 @@ def test_cli_analyze_and_compare_save_plots_headlessly(tmp_path: Path) -> None:
         ]
     )
     assert rc == 0
-    saved_analyze = list(out_analyze.glob("*.png"))
-    assert len(saved_analyze) == 5  # 2 annual + 2 monthly + 1 correlation
+    saved_analyze = {p.name for p in out_analyze.glob("*.png")}
+    assert len(saved_analyze) == 10  # 2*(annual+monthly+climatology+anomalies) + corr + raw_vs_deseas
 
     out_compare = tmp_path / "compare"
     rc = cli.main(
@@ -66,13 +66,65 @@ def test_cli_analyze_and_compare_save_plots_headlessly(tmp_path: Path) -> None:
     )
     assert rc == 0
     saved_compare = list(out_compare.glob("*.png"))
-    assert len(saved_compare) == 5  # 2 annual + 2 boxplot + 1 shared heatmap
+    assert len(saved_compare) == 5
+
+    out_resource = tmp_path / "resource"
+    rc = cli.main(
+        [
+            "resource",
+            "--csv",
+            str(REPO_ROOT / "Berlin_Germany.csv"),
+            "--city",
+            "Berlin, Germany",
+            "--output-dir",
+            str(out_resource),
+        ]
+    )
+    assert rc == 0
+    assert len(list(out_resource.glob("*.png"))) == 3
+
+    out_fc = tmp_path / "fc"
+    rc = cli.main(
+        [
+            "forecast",
+            "--csv",
+            str(REPO_ROOT / "Berlin_Germany.csv"),
+            "--city",
+            "Berlin, Germany",
+            "--parameter",
+            "T2M",
+            "--frequency",
+            "annual",
+            "--origins",
+            "4",
+            "--output-dir",
+            str(out_fc),
+        ]
+    )
+    assert rc == 0
+    assert len(list(out_fc.glob("*.png"))) == 2
+
+    out_rep = tmp_path / "report"
+    rc = cli.main(
+        [
+            "report",
+            "--csv",
+            str(REPO_ROOT / "Berlin_Germany.csv"),
+            "--city",
+            "Berlin, Germany",
+            "--output-dir",
+            str(out_rep),
+            "--skip-tournaments",
+        ]
+    )
+    assert rc == 0
+    assert (out_rep / "summary.json").exists()
+    assert (out_rep / "report.md").exists()
 
 
 def test_legacy_entrypoints_work_outside_repo_root(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Run from a completely different working directory to verify __file__-relative CSV paths.
     monkeypatch.chdir(tmp_path)
 
     assert Berlin_germany.main(["--output-dir", str(tmp_path / "b"), "--skip-forecasts"]) == 0

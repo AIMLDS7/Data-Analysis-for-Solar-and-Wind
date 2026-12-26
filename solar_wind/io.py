@@ -1,16 +1,22 @@
-"""Data ingestion and schema adapters for NASA POWER datasets.
+"""Data ingestion, metadata provenance, and schema adapters for NASA POWER datasets.
 
-Supports two input formats seamlessly:
+Supports three complementary workflows:
 1. NASA POWER monthly/annual CSV exports (stacked long schema:
    ``PARAMETER, YEAR, JAN..DEC, ANN`` with a variable-length metadata header
    ending in ``-END HEADER-`` and ``-999`` missing-value sentinels).
 2. Wide ``DateTime_UTC`` CSV/Excel exports or in-memory DataFrames from the
    companion ``NASA_POWER_Hourly_Climate_Data_Downloader_Global`` repository
-   (Option B integration).
+   (Option B integration), including full preservation of sub-daily resolution
+   via :class:`HourlyDataset` for exact hourly Weibull and PV/wind simulation.
+3. Calendar-day-weighted (leap-year-aware) ``ANN`` derivation and SHA-256 input
+   provenance tracking for reproducible research reports.
 """
 
 from __future__ import annotations
 
+import calendar
+import csv
+import hashlib
 import io
 import logging
 import re
@@ -22,8 +28,10 @@ import numpy as np
 import pandas as pd
 
 from solar_wind.constants import (
+    DAYS_IN_MONTH_NON_LEAP,
     EXTREME_PARAMETERS,
     IRRADIANCE_PARAMS,
+    KNOWN_CITY_COORDS,
     MONTH_COLS,
     MONTH_TO_NUM,
     NASA_MISSING_VALUES,
@@ -40,7 +48,7 @@ _DATETIME_COL_CANDIDATES = ("DateTime_UTC", "datetime_utc", "datetime", "timesta
 
 @dataclass(frozen=True)
 class DatasetMetadata:
-    """Metadata parsed from a NASA POWER file header or downloader filename."""
+    """Provenance and geospatial metadata parsed from a NASA POWER file or filename."""
 
     source_format: Literal["nasa_monthly_csv", "downloader_wide"]
     city: str | None = None
@@ -48,23 +56,88 @@ class DatasetMetadata:
     longitude: float | None = None
     elevation_m: float | None = None
     date_range: str | None = None
+    resolution: Literal["monthly", "daily", "hourly", "subdaily", "unknown"] = "monthly"
+    sha256: str | None = None
+    source_name: str | None = None
     raw_header: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
 
 
-def _read_text_lines(source: PathOrBuffer) -> tuple[list[str], str]:
-    """Read text content from a file path or file-like stream without losing data."""
+@dataclass(frozen=True)
+class HourlyDataset:
+    """Container preserving raw sub-daily / hourly observations alongside monthly view."""
+
+    hourly_df: pd.DataFrame
+    monthly_df: pd.DataFrame
+    metadata: DatasetMetadata
+    completeness: pd.DataFrame
+
+
+def get_metadata(df: pd.DataFrame) -> DatasetMetadata | None:
+    """Retrieve attached :class:`DatasetMetadata` from a DataFrame if present."""
+    meta = df.attrs.get("solar_wind_metadata")
+    return meta if isinstance(meta, DatasetMetadata) else None
+
+
+def resolve_site_coords(
+    metadata: DatasetMetadata | None = None,
+    city: str | None = None,
+) -> tuple[float | None, float | None, float | None]:
+    """Return ``(latitude, longitude, elevation_m)`` from metadata or known bundled cities."""
+    lat = metadata.latitude if metadata is not None else None
+    lon = metadata.longitude if metadata is not None else None
+    elev = metadata.elevation_m if metadata is not None else None
+    if (lat is None or lon is None) and city in KNOWN_CITY_COORDS:
+        k_lat, k_lon, k_elev = KNOWN_CITY_COORDS[city]
+        lat = k_lat if lat is None else lat
+        lon = k_lon if lon is None else lon
+        elev = k_elev if elev is None else elev
+    return lat, lon, elev
+
+
+def _compute_sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _read_text_and_digest(source: PathOrBuffer) -> tuple[list[str], str, str, str | None]:
+    """Read text content and SHA-256 digest from a file path or stream without consuming it."""
+    source_name: str | None = None
     if isinstance(source, (str, Path)):
-        text = Path(source).read_text(encoding="utf-8-sig", errors="replace")
+        path = Path(source)
+        raw_bytes = path.read_bytes()
+        text = raw_bytes.decode("utf-8-sig", errors="replace")
+        source_name = path.name
     else:
         pos = source.tell() if hasattr(source, "tell") else None
         raw = source.read()
         if pos is not None and hasattr(source, "seek"):
             source.seek(pos)
         if isinstance(raw, bytes):
+            raw_bytes = raw
             text = raw.decode("utf-8-sig", errors="replace")
         else:
             text = str(raw)
-    return text.splitlines(), text
+            raw_bytes = text.encode("utf-8")
+        source_name = getattr(source, "name", None)
+    return text.splitlines(), text, _compute_sha256_bytes(raw_bytes), source_name
+
+
+def _detect_delimiter(sample_line: str) -> str:
+    """Detect CSV delimiter among comma, semicolon, and tab."""
+    if not sample_line:
+        return ","
+    counts = {sep: sample_line.count(sep) for sep in (",", ";", "\t")}
+    best = max(counts, key=lambda k: counts[k])
+    return best if counts[best] > 0 else ","
+
+
+def _parse_header_cols(header_line: str, delimiter: str) -> list[str]:
+    """Parse a CSV header line safely respecting quotes."""
+    try:
+        parsed = next(csv.reader([header_line], delimiter=delimiter))
+    except StopIteration:
+        return []
+    return [col.strip().strip('"').strip("'") for col in parsed]
 
 
 def detect_nasa_header_rows(lines: list[str]) -> int:
@@ -75,8 +148,13 @@ def detect_nasa_header_rows(lines: list[str]) -> int:
     return 0
 
 
-def parse_nasa_header_metadata(header_lines: list[str]) -> DatasetMetadata:
-    """Extract location, elevation, and date range from a NASA POWER metadata header."""
+def parse_nasa_header_metadata(
+    header_lines: list[str],
+    *,
+    sha256: str | None = None,
+    source_name: str | None = None,
+) -> DatasetMetadata:
+    """Extract location, elevation, date range, and SHA-256 from a NASA POWER header."""
     latitude = longitude = elevation_m = None
     date_range = None
 
@@ -104,8 +182,86 @@ def parse_nasa_header_metadata(header_lines: list[str]) -> DatasetMetadata:
         longitude=longitude,
         elevation_m=elevation_m,
         date_range=date_range,
-        raw_header=header_lines,
+        resolution="monthly",
+        sha256=sha256,
+        source_name=source_name,
+        raw_header=list(header_lines),
     )
+
+
+def parse_downloader_filename_metadata(
+    filename: str | None,
+    *,
+    resolution: Literal["monthly", "daily", "hourly", "subdaily", "unknown"] = "hourly",
+    sha256: str | None = None,
+    warnings: list[str] | None = None,
+) -> DatasetMetadata:
+    """Parse ``NASA_{COMMUNITY}_{LAT}_{LON}_{START}_{END}.{ext}`` filename conventions."""
+    lat = lon = None
+    date_range = None
+    source_name = Path(filename).name if filename else None
+    if source_name:
+        match = re.search(
+            r"NASA_[A-Za-z]+_([-+]?\d+(?:\.\d+)?)_([-+]?\d+(?:\.\d+)?)_(\d{4}-\d{2}-\d{2})_(\d{4}-\d{2}-\d{2})",
+            source_name,
+        )
+        if match:
+            lat = float(match.group(1))
+            lon = float(match.group(2))
+            date_range = f"{match.group(3)} through {match.group(4)}"
+    return DatasetMetadata(
+        source_format="downloader_wide",
+        latitude=lat,
+        longitude=lon,
+        date_range=date_range,
+        resolution=resolution,
+        sha256=sha256,
+        source_name=source_name,
+        warnings=list(warnings or []),
+    )
+
+
+def compute_expected_ann(df: pd.DataFrame) -> pd.Series:
+    """Compute leap-year calendar-day-weighted annual value (max for extreme parameters).
+
+    Matches NASA POWER's published ``ANN`` column convention:
+    - Extreme parameters (e.g. ``WS50M_MAX``): annual maximum across available months.
+    - All other parameters: calendar-day-weighted mean across available months, accounting
+      for 29-day Februaries in leap years.
+    """
+    present_months = [col for col in MONTH_COLS if col in df.columns]
+    if not present_months:
+        return pd.Series(np.nan, index=df.index, dtype=float)
+
+    month_nums = [MONTH_TO_NUM[m] for m in present_months]
+    vals = df[present_months].to_numpy(dtype=float)
+    is_extreme = (
+        df["PARAMETER"].isin(EXTREME_PARAMETERS).to_numpy()
+        if "PARAMETER" in df.columns
+        else np.zeros(len(df), dtype=bool)
+    )
+    years = df["YEAR"].to_numpy(dtype=int)
+
+    out = np.full(len(df), np.nan, dtype=float)
+    for i in range(len(df)):
+        row = vals[i]
+        valid = np.isfinite(row)
+        if not np.any(valid):
+            continue
+        if is_extreme[i]:
+            out[i] = float(np.max(row[valid]))
+        else:
+            yr = int(years[i])
+            days = np.array(
+                [
+                    29.0 if (mn == 2 and calendar.isleap(yr)) else float(DAYS_IN_MONTH_NON_LEAP[mn - 1])
+                    for mn in month_nums
+                ],
+                dtype=float,
+            )
+            w = days[valid]
+            out[i] = float(np.sum(row[valid] * w) / np.sum(w))
+    return pd.Series(out, index=df.index, dtype=float)
 
 
 def _normalize_long_df(df: pd.DataFrame) -> pd.DataFrame:
@@ -136,13 +292,7 @@ def _normalize_long_df(df: pd.DataFrame) -> pd.DataFrame:
         df[col] = df[col].replace(list(NASA_MISSING_VALUES), np.nan)
 
     if "ANN" not in df.columns and present_months:
-        # Derive ANN using max for extreme parameters and mean for standard parameters.
-        is_extreme = df["PARAMETER"].isin(EXTREME_PARAMETERS)
-        df["ANN"] = np.where(
-            is_extreme,
-            df[present_months].max(axis=1),
-            df[present_months].mean(axis=1),
-        )
+        df["ANN"] = compute_expected_ann(df)
 
     ordered_cols = ["PARAMETER", "YEAR", *present_months, "ANN"]
     extra_cols = [col for col in df.columns if col not in ordered_cols]
@@ -160,19 +310,27 @@ def load_nasa_power_monthly_csv(
 ) -> pd.DataFrame | tuple[pd.DataFrame, DatasetMetadata]:
     """Load a NASA POWER monthly/annual CSV, dynamically skipping metadata headers.
 
-    Handles variable-length ``-BEGIN HEADER-`` / ``-END HEADER-`` blocks as well
-    as ``-999`` sentinel missing values.
+    Handles variable-length ``-BEGIN HEADER-`` / ``-END HEADER-`` blocks,
+    quoted headers, comma/semicolon/tab delimiters, and ``-999`` sentinel values.
     """
-    lines, text = _read_text_lines(source)
+    lines, text, digest, source_name = _read_text_and_digest(source)
     detected_skip = detect_nasa_header_rows(lines) if skiprows is None else skiprows
-    metadata = parse_nasa_header_metadata(lines[:detected_skip])
+    header_line = lines[detected_skip] if detected_skip < len(lines) else ""
+    delimiter = _detect_delimiter(header_line)
+    metadata = parse_nasa_header_metadata(
+        lines[:detected_skip],
+        sha256=digest,
+        source_name=source_name,
+    )
 
     df = pd.read_csv(
         io.StringIO(text),
         skiprows=detected_skip,
+        sep=delimiter,
         na_values=list(na_values),
     )
     df = _normalize_long_df(df)
+    df.attrs["solar_wind_metadata"] = metadata
     logger.info(
         "Loaded NASA POWER monthly dataset (%d rows, %d columns, skipped %d header lines).",
         df.shape[0],
@@ -194,8 +352,6 @@ def _infer_irradiance_is_wm2(
     if irradiance_unit == "kW-hr/m2/day":
         return False
 
-    # Heuristic for "auto": sub-daily index cadence OR values > 15 (daily-mean
-    # GHI on Earth never exceeds ~10 kW-hr/m²/day, whereas hourly W/m² reaches 500–1100).
     if len(wide_df.index) >= 2:
         median_delta = wide_df.index.to_series().diff().dropna().median()
         if pd.notna(median_delta) and median_delta < pd.Timedelta(hours=23):
@@ -209,23 +365,32 @@ def _infer_irradiance_is_wm2(
     return False
 
 
-def from_downloader_dataframe(
-    wide_df: pd.DataFrame,
-    irradiance_unit: Literal["auto", "W/m2", "kW-hr/m2/day"] = "auto",
-    derive_ws50m_max: bool = True,
-    na_values: tuple[float, ...] = NASA_MISSING_VALUES,
-) -> pd.DataFrame:
-    """Convert a wide ``DatetimeIndex`` DataFrame from the external Downloader repo.
+def _infer_resolution(index: pd.DatetimeIndex) -> Literal["monthly", "daily", "hourly", "subdaily", "unknown"]:
+    if len(index) < 2:
+        return "unknown"
+    median_delta = index.to_series().diff().dropna().median()
+    if pd.isna(median_delta):
+        return "unknown"
+    if median_delta <= pd.Timedelta(minutes=90):
+        return "hourly"
+    if median_delta < pd.Timedelta(hours=23):
+        return "subdaily"
+    if median_delta <= pd.Timedelta(days=2):
+        return "daily"
+    if median_delta <= pd.Timedelta(days=35):
+        return "monthly"
+    return "unknown"
 
-    This is the primary Option B integration hook for
-    ``AIMLDS7/NASA_POWER_Hourly_Climate_Data_Downloader_Global``. It accepts
-    hourly, daily, or monthly DataFrames indexed by UTC timestamps (or having a
-    ``DateTime_UTC`` column), converts ``-999`` sentinels to ``NaN``, harmonizes
-    hourly irradiance (W/m²) to kW-hr/m²/day (``mean_W_m2 * 24 / 1000``), and
-    aggregates into the canonical monthly/annual schema (``PARAMETER, YEAR,
-    JAN..DEC, ANN``).
-    """
+
+def _prepare_wide_downloader_df(
+    wide_df: pd.DataFrame,
+    *,
+    irradiance_unit: Literal["auto", "W/m2", "kW-hr/m2/day"] = "auto",
+    na_values: tuple[float, ...] = NASA_MISSING_VALUES,
+) -> tuple[pd.DataFrame, list[str], Literal["monthly", "daily", "hourly", "subdaily", "unknown"], list[str]]:
+    """Validate, deduplicate, timezone-normalize, and unit-harmonize a wide DataFrame."""
     df = wide_df.copy()
+    warnings_list: list[str] = []
 
     if not isinstance(df.index, pd.DatetimeIndex):
         dt_col = next((c for c in _DATETIME_COL_CANDIDATES if c in df.columns), None)
@@ -235,6 +400,9 @@ def from_downloader_dataframe(
                 f"{_DATETIME_COL_CANDIDATES}. Found columns: {list(df.columns)}"
             )
         df[dt_col] = pd.to_datetime(df[dt_col], errors="coerce", utc=True)
+        bad_dt = int(df[dt_col].isna().sum())
+        if bad_dt > 0:
+            warnings_list.append(f"Dropped {bad_dt} row(s) with unparseable timestamps.")
         df = df.dropna(subset=[dt_col]).set_index(dt_col)
 
     df = df.sort_index()
@@ -252,23 +420,81 @@ def from_downloader_dataframe(
         raise ValueError("No numeric parameter columns found in downloader DataFrame.")
 
     df = df[numeric_cols].copy()
-    is_wm2 = _infer_irradiance_is_wm2(df, irradiance_unit=irradiance_unit)
 
-    # Check if hourly cadence for precipitation conversion (mm/hr -> mm/day).
-    is_hourly = False
-    if len(df.index) >= 2:
-        median_delta = df.index.to_series().diff().dropna().median()
-        is_hourly = pd.notna(median_delta) and median_delta <= pd.Timedelta(hours=2)
+    # Deduplicate timestamps by averaging (prevents double-counting in monthly/annual stats).
+    dup_count = int(df.index.duplicated().sum())
+    if dup_count > 0:
+        warnings_list.append(f"Deduplicated {dup_count} duplicate timestamp(s) by mean aggregation.")
+        df = df.groupby(level=0).mean().sort_index()
+
+    resolution = _infer_resolution(df.index)
+    is_wm2 = _infer_irradiance_is_wm2(df, irradiance_unit=irradiance_unit)
 
     if is_wm2:
         for col in numeric_cols:
             if col in IRRADIANCE_PARAMS:
+                # Convert mean W/m² -> kW-hr/m²/day.
                 df[col] = df[col] * (24.0 / 1000.0)
+                # Guard against silent diurnal bias when sub-daily missingness is uneven.
+                if resolution in ("hourly", "subdaily"):
+                    miss_frac = float(df[col].isna().mean())
+                    if miss_frac > 0.05:
+                        warnings_list.append(
+                            f"{col}: {miss_frac * 100:.1f}% missing sub-daily observations; "
+                            "monthly mean W/m²×24/1000 may suffer day/night sampling bias."
+                        )
 
-    if is_hourly and "PRECTOTCORR" in df.columns:
+    # NASA POWER hourly PRECTOTCORR is a rate (mm/hr); convert to mm/day.
+    if resolution in ("hourly", "subdaily") and "PRECTOTCORR" in df.columns:
         df["PRECTOTCORR"] = df["PRECTOTCORR"] * 24.0
 
-    # Derive WS50M_MAX from high-frequency WS50M when not explicitly provided.
+    return df, numeric_cols, resolution, warnings_list
+
+
+def _compute_monthly_completeness(
+    wide_df: pd.DataFrame,
+    resolution: Literal["monthly", "daily", "hourly", "subdaily", "unknown"],
+) -> pd.DataFrame:
+    """Compute observed vs expected record fraction per (YEAR, MONTH, PARAMETER)."""
+    records: list[dict[str, object]] = []
+    if wide_df.empty:
+        return pd.DataFrame(columns=["PARAMETER", "YEAR", "MONTH", "observed", "expected", "completeness"])
+
+    years = wide_df.index.year
+    months = wide_df.index.month
+    for param in wide_df.columns:
+        counts = wide_df[param].groupby([years, months]).count()
+        for (yr, mo), obs in counts.items():
+            days = calendar.monthrange(int(yr), int(mo))[1]
+            if resolution == "hourly":
+                expected = days * 24
+            elif resolution == "daily":
+                expected = days
+            elif resolution == "monthly":
+                expected = 1
+            else:
+                expected = int(obs)
+            comp = float(obs) / float(expected) if expected > 0 else np.nan
+            records.append(
+                {
+                    "PARAMETER": param,
+                    "YEAR": int(yr),
+                    "MONTH": int(mo),
+                    "observed": int(obs),
+                    "expected": int(expected),
+                    "completeness": round(min(comp, 1.0), 4),
+                }
+            )
+    return pd.DataFrame(records)
+
+
+def _aggregate_wide_to_long(
+    df: pd.DataFrame,
+    numeric_cols: list[str],
+    *,
+    derive_ws50m_max: bool = True,
+) -> pd.DataFrame:
+    """Aggregate clean, unit-harmonized wide time-series DataFrame into long monthly schema."""
     extra_max_series: pd.Series | None = None
     if derive_ws50m_max and "WS50M" in df.columns and "WS50M_MAX" not in df.columns:
         extra_max_series = df["WS50M"]
@@ -312,26 +538,138 @@ def from_downloader_dataframe(
     return _normalize_long_df(pd.DataFrame(records))
 
 
+def from_downloader_dataframe(
+    wide_df: pd.DataFrame,
+    irradiance_unit: Literal["auto", "W/m2", "kW-hr/m2/day"] = "auto",
+    derive_ws50m_max: bool = True,
+    na_values: tuple[float, ...] = NASA_MISSING_VALUES,
+    min_month_completeness: float = 0.0,
+) -> pd.DataFrame:
+    """Convert a wide ``DatetimeIndex`` DataFrame from the external Downloader repo.
+
+    Accepts hourly, daily, or monthly DataFrames indexed by UTC timestamps (or having a
+    ``DateTime_UTC`` column), deduplicates timestamps, converts ``-999`` sentinels to
+    ``NaN``, harmonizes hourly irradiance (W/m²) to kW-hr/m²/day, and aggregates into
+    the canonical monthly/annual schema (``PARAMETER, YEAR, JAN..DEC, ANN``).
+
+    If ``min_month_completeness > 0`` (e.g. ``0.8``), month cells whose observed
+    record fraction falls below that threshold are masked to ``NaN`` so partial
+    months cannot bias climatology or forecasting.
+    """
+    df, numeric_cols, resolution, warnings_list = _prepare_wide_downloader_df(
+        wide_df,
+        irradiance_unit=irradiance_unit,
+        na_values=na_values,
+    )
+    long_df = _aggregate_wide_to_long(df, numeric_cols, derive_ws50m_max=derive_ws50m_max)
+    completeness = _compute_monthly_completeness(df, resolution)
+
+    if min_month_completeness > 0.0 and not completeness.empty:
+        num_to_month = {v: k for k, v in MONTH_TO_NUM.items()}
+        incomplete = completeness[completeness["completeness"] < min_month_completeness]
+        for _, r in incomplete.iterrows():
+            mask = (long_df["PARAMETER"] == r["PARAMETER"]) & (long_df["YEAR"] == int(r["YEAR"]))
+            col = num_to_month[int(r["MONTH"])]
+            long_df.loc[mask, col] = np.nan
+        if not incomplete.empty:
+            long_df["ANN"] = compute_expected_ann(long_df)
+            warnings_list.append(
+                f"Masked {len(incomplete)} partial month cell(s) with completeness < {min_month_completeness:.0%}."
+            )
+
+    metadata = DatasetMetadata(
+        source_format="downloader_wide",
+        resolution=resolution,
+        date_range=(
+            f"{df.index.min().strftime('%Y-%m-%d')} through {df.index.max().strftime('%Y-%m-%d')}"
+            if not df.empty
+            else None
+        ),
+        warnings=warnings_list,
+    )
+    long_df.attrs["solar_wind_metadata"] = metadata
+    long_df.attrs["solar_wind_completeness_summary"] = {
+        "rows": int(len(completeness)),
+        "min_completeness": float(completeness["completeness"].min()) if not completeness.empty else 1.0,
+    }
+    return long_df
+
+
+def load_hourly_dataset(
+    source: PathOrBuffer,
+    filename: str | None = None,
+    irradiance_unit: Literal["auto", "W/m2", "kW-hr/m2/day"] = "auto",
+    derive_ws50m_max: bool = True,
+    min_month_completeness: float = 0.0,
+) -> HourlyDataset:
+    """Load a Downloader CSV/XLSX while preserving full sub-daily/hourly observations."""
+    name = filename or (str(source) if isinstance(source, (str, Path)) else "")
+    suffix = Path(name).suffix.lower()
+    sha256: str | None = None
+
+    if suffix in (".xlsx", ".xls"):
+        if isinstance(source, (str, Path)):
+            sha256 = _compute_sha256_bytes(Path(source).read_bytes())
+        wide_df = pd.read_excel(source)
+    else:
+        _, text, sha256, source_name = _read_text_and_digest(source)
+        name = name or (source_name or "")
+        wide_df = pd.read_csv(io.StringIO(text), na_values=list(NASA_MISSING_VALUES))
+
+    clean_wide, numeric_cols, resolution, warnings_list = _prepare_wide_downloader_df(
+        wide_df, irradiance_unit=irradiance_unit
+    )
+    monthly_df = _aggregate_wide_to_long(
+        clean_wide, numeric_cols, derive_ws50m_max=derive_ws50m_max
+    )
+    completeness = _compute_monthly_completeness(clean_wide, resolution)
+
+    if min_month_completeness > 0.0 and not completeness.empty:
+        num_to_month = {v: k for k, v in MONTH_TO_NUM.items()}
+        incomplete = completeness[completeness["completeness"] < min_month_completeness]
+        for _, r in incomplete.iterrows():
+            mask = (monthly_df["PARAMETER"] == r["PARAMETER"]) & (monthly_df["YEAR"] == int(r["YEAR"]))
+            monthly_df.loc[mask, num_to_month[int(r["MONTH"])]] = np.nan
+        if not incomplete.empty:
+            monthly_df["ANN"] = compute_expected_ann(monthly_df)
+
+    metadata = parse_downloader_filename_metadata(
+        name,
+        resolution=resolution,
+        sha256=sha256,
+        warnings=warnings_list,
+    )
+    monthly_df.attrs["solar_wind_metadata"] = metadata
+    monthly_df.attrs["solar_wind_completeness_summary"] = {
+        "rows": int(len(completeness)),
+        "min_completeness": float(completeness["completeness"].min()) if not completeness.empty else 1.0,
+    }
+    clean_wide.attrs["solar_wind_metadata"] = metadata
+    return HourlyDataset(
+        hourly_df=clean_wide,
+        monthly_df=monthly_df,
+        metadata=metadata,
+        completeness=completeness,
+    )
+
+
 def load_downloader_export(
     source: PathOrBuffer,
     filename: str | None = None,
     irradiance_unit: Literal["auto", "W/m2", "kW-hr/m2/day"] = "auto",
     derive_ws50m_max: bool = True,
-) -> pd.DataFrame:
+    return_metadata: bool = False,
+) -> pd.DataFrame | tuple[pd.DataFrame, DatasetMetadata]:
     """Load a CSV or Excel (``.xlsx``) export created by the external NASA POWER Downloader."""
-    name = filename or (str(source) if isinstance(source, (str, Path)) else "")
-    suffix = Path(name).suffix.lower()
-
-    if suffix in (".xlsx", ".xls"):
-        wide_df = pd.read_excel(source)
-    else:
-        wide_df = pd.read_csv(source, na_values=list(NASA_MISSING_VALUES))
-
-    return from_downloader_dataframe(
-        wide_df,
+    bundle = load_hourly_dataset(
+        source,
+        filename=filename,
         irradiance_unit=irradiance_unit,
         derive_ws50m_max=derive_ws50m_max,
     )
+    if return_metadata:
+        return bundle.monthly_df, bundle.metadata
+    return bundle.monthly_df
 
 
 def load_dataset(
@@ -339,32 +677,60 @@ def load_dataset(
     skiprows: int | None = None,
     filename: str | None = None,
     irradiance_unit: Literal["auto", "W/m2", "kW-hr/m2/day"] = "auto",
-) -> pd.DataFrame:
+    return_metadata: bool = False,
+) -> pd.DataFrame | tuple[pd.DataFrame, DatasetMetadata]:
     """Auto-detect and load either a NASA POWER monthly CSV or a Downloader CSV/XLSX export."""
     name = filename or (str(source) if isinstance(source, (str, Path)) else "")
     suffix = Path(name).suffix.lower()
 
     if suffix in (".xlsx", ".xls"):
         return load_downloader_export(
-            source, filename=name, irradiance_unit=irradiance_unit
+            source,
+            filename=name,
+            irradiance_unit=irradiance_unit,
+            return_metadata=return_metadata,
         )
 
-    lines, text = _read_text_lines(source)
+    lines, text, digest, source_name = _read_text_and_digest(source)
+    effective_name = name or source_name
     detected_skip = detect_nasa_header_rows(lines) if skiprows is None else skiprows
 
     header_line = lines[detected_skip] if detected_skip < len(lines) else ""
-    header_cols = [col.strip() for col in header_line.split(",")]
+    delimiter = _detect_delimiter(header_line)
+    header_cols = _parse_header_cols(header_line, delimiter)
 
     if "PARAMETER" in header_cols and "YEAR" in header_cols:
-        return load_nasa_power_monthly_csv(io.StringIO(text), skiprows=detected_skip)
+        metadata = parse_nasa_header_metadata(
+            lines[:detected_skip],
+            sha256=digest,
+            source_name=effective_name,
+        )
+        df = pd.read_csv(
+            io.StringIO(text),
+            skiprows=detected_skip,
+            sep=delimiter,
+            na_values=list(NASA_MISSING_VALUES),
+        )
+        df = _normalize_long_df(df)
+        df.attrs["solar_wind_metadata"] = metadata
+        if return_metadata:
+            return df, metadata
+        return df
 
     if any(col in _DATETIME_COL_CANDIDATES for col in header_cols):
         return load_downloader_export(
-            io.StringIO(text), filename=name, irradiance_unit=irradiance_unit
+            io.StringIO(text),
+            filename=effective_name,
+            irradiance_unit=irradiance_unit,
+            return_metadata=return_metadata,
         )
 
     # Fall back to NASA monthly loader so validation produces a clear error message.
-    return load_nasa_power_monthly_csv(io.StringIO(text), skiprows=detected_skip)
+    return load_nasa_power_monthly_csv(
+        io.StringIO(text),
+        skiprows=detected_skip,
+        return_metadata=return_metadata,
+    )
 
 
 def load_from_external_downloader(
@@ -377,11 +743,7 @@ def load_from_external_downloader(
     community: str = "RE",
     fetcher: object | None = None,
 ) -> pd.DataFrame:
-    """Option B integration bridge for an external NASA POWER downloader package.
-
-    Pass a custom ``fetcher`` callable returning a wide ``DatetimeIndex`` DataFrame,
-    or install the companion ``nasa-power-downloader`` package once packaged.
-    """
+    """Option B integration bridge for an external NASA POWER downloader package."""
     if fetcher is not None:
         if not callable(fetcher):
             raise TypeError("fetcher must be callable.")
@@ -393,7 +755,16 @@ def load_from_external_downloader(
             parameters=parameters,
             community=community,
         )
-        return from_downloader_dataframe(wide_df)
+        df = from_downloader_dataframe(wide_df)
+        meta = DatasetMetadata(
+            source_format="downloader_wide",
+            latitude=latitude,
+            longitude=longitude,
+            date_range=f"{start_date} through {end_date}",
+            resolution=get_metadata(df).resolution if get_metadata(df) else "hourly",
+        )
+        df.attrs["solar_wind_metadata"] = meta
+        return df
 
     try:
         import nasa_power_downloader  # type: ignore[import-not-found]
@@ -416,11 +787,7 @@ def load_from_external_downloader(
 
 
 def to_monthly_wide(df: pd.DataFrame) -> pd.DataFrame:
-    """Convert canonical long data (``PARAMETER, YEAR, JAN..DEC``) to a wide monthly DataFrame.
-
-    Returns a DataFrame indexed by a sorted monthly ``DatetimeIndex`` (month start,
-    ``freq='MS'``) with one column per ``PARAMETER``.
-    """
+    """Convert canonical long data (``PARAMETER, YEAR, JAN..DEC``) to a wide monthly DataFrame."""
     present_months = [col for col in MONTH_COLS if col in df.columns]
     if not present_months:
         raise ValueError("DataFrame has no monthly columns (JAN..DEC) to reshape.")
