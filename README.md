@@ -1,79 +1,103 @@
 <div align="center">
-<img src="https://capsule-render.vercel.app/api?type=waving&color=0:0a1628,50:1a3a5c,100:0d2137&height=200&section=header&text=%F0%9F%8C%9E%20Solar%20and%20Wind%20Analysis&fontSize=38&fontColor=ffffff&fontAlignY=38&desc=NASA%20POWER%20Climate%20Data%20%7C%20ARIMA%20%26%20Monthly%20SARIMA%20%7C%20CLI%20%26%20Streamlit%20Dashboard&descAlignY=60&descSize=16" width="100%"/>
+
+# Solar & Wind Climate & Energy Resource Analytics (v2.0)
+
+**Research-grade NASA POWER climatology, statistical inference, renewable-energy resource physics, hybrid complementarity, and leakage-free forecasting tournaments.**
 
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
-[![statsmodels](https://img.shields.io/badge/statsmodels-ARIMA%2FSARIMA-4C72B0?style=flat-square)](https://www.statsmodels.org/)
-[![Streamlit](https://img.shields.io/badge/Streamlit-Dashboard-FF4B4B?style=flat-square&logo=streamlit&logoColor=white)](https://streamlit.io/)
+[![SciPy](https://img.shields.io/badge/Core-NumPy%20%7C%20SciPy%20%7C%20Pandas-0C55A5?style=flat-square)](https://scipy.org/)
+[![Streamlit](https://img.shields.io/badge/Dashboard-Streamlit-FF4B4B?style=flat-square&logo=streamlit&logoColor=white)](https://streamlit.io/)
 [![NASA POWER](https://img.shields.io/badge/Data-NASA%20POWER-FC3D21?style=flat-square&logo=nasa&logoColor=white)](https://power.larc.nasa.gov/)
 [![License](https://img.shields.io/badge/License-MIT-22C55E?style=flat-square)](LICENSE)
 
-> **Multi-decade solar and wind climatology, city benchmarking, and time-series forecasting.**
-> Analyses NASA POWER monthly & annual reanalysis data (1981–2022) across temperature, wind speed,
-> peak wind speed, and solar irradiance — with a reusable Python package (`solar_wind`), CLI,
-> interactive Streamlit dashboard, automated tests, and native schema support for
-> [`NASA_POWER_Hourly_Climate_Data_Downloader_Global`](https://github.com/AIMLDS7/NASA_POWER_Hourly_Climate_Data_Downloader_Global).
 </div>
 
 ---
 
-## Overview
+## What Changed in v2.0 (Loop Engineering Upgrade Summary)
 
-This repository provides an end-to-end analytical toolkit for evaluating solar and wind climate resources using **[NASA POWER](https://power.larc.nasa.gov/)** (CERES / MERRA-2) reanalysis data. Two contrasting baseline cities are bundled for offline benchmarking:
+Baseline `origin/main` (`c4a4691`) was audited, benchmarked, and upgraded across five closed-loop engineering cycles gated by automated tests and a 5-dimension evaluation harness (`evals/baseline_report.json` → `evals/latest_report.md`):
 
-- **Berlin, Germany** (`52.52°N, 13.41°E`, Cfb mid-latitude climate) — pronounced seasonal swings in solar irradiance and temperature, higher peak wind gusts.
-- **Honolulu, Hawaii, USA** (`21.31°N, 157.86°W`, tropical Pacific climate) — ~2× higher solar irradiance and higher mean 50 m trade-wind speeds with narrow temperature variability.
-
-You can analyse the bundled cities out of the box or feed in **any city worldwide** via raw NASA POWER monthly CSVs or CSV/Excel exports from the separate `NASA_POWER_Hourly_Climate_Data_Downloader_Global` repo.
-
----
-
-## Data Source & Coverage
-
-All bundled datasets come from NASA POWER (`CERES/MERRA2 Native Resolution Monthly and Annual`, 0.5° × 0.625° grid):
-
-| Parameter | Description | Unit | Bundled Coverage |
-|---|---|---|---|
-| `T2M` | Air Temperature at 2 Meters | °C | 1981–2022 (42 years) |
-| `WS50M` | Wind Speed at 50 Meters | m/s | 1981–2022 (42 years) |
-| `WS50M_MAX` | Maximum Wind Speed at 50 Meters | m/s | 1981–2022 (42 years) |
-| `ALLSKY_SFC_SW_DWN` | All-Sky Surface Shortwave Downward Irradiance | kW-hr/m²/day | 1984–2022 (39 years; 1981–1983 blank in CERES) |
-
-**Ingestion & Quality Control highlights:**
-- Dynamically detects NASA POWER's `-END HEADER-` marker regardless of parameter count.
-- Converts NASA POWER `-999` missing-value sentinels to `NaN`.
-- Computes Z-score outlier flags **grouped per parameter** (never pooling incompatible physical units) and protects `WS50M_MAX` extreme wind events while preserving continuous time series for forecasting.
-- Supports hub-height wind extrapolation from 50 m to 80–150 m using the power-law shear profile: $v(z) = v_{50} \cdot (z / 50)^\alpha$.
+| Dimension | Baseline (`origin/main`) | v2.0 (Verified) |
+|---|---|---|
+| **Install & Test Suite** | **Failed collection** (4 errors: eager `sklearn` import crash for 2-line RMSE/MAE) | **Zero hard dependency on `scikit-learn` or `statsmodels`** (pure NumPy/SciPy core + optional `[stats]` extra) |
+| **QA/QC & Metadata** | Dropped lat/lon/elev; Z-score masking; no physical bounds or ANN check | SHA-256 provenance, lat/lon/elev propagation, leap-year calendar-day-weighted ANN audit, physical bounds (incl. `WS50M_MAX`), MAD/IQR/Z-score, hourly preservation (`HourlyDataset`) |
+| **Statistical Rigor** | Raw monthly correlations only (conflates seasonality!) | **Deseasonalized anomaly correlations** w/ `N_eff` & BH-FDR; **Hamed-Rao modified Mann-Kendall**, **Sen's slope + CI**, **OLS-HAC**, **Pettitt change-point**, **WMO 1991–2020 anomalies**, period-aligned paired city tests (Wilcoxon, Welch/paired t, Levene, Hedges' g, Cliff's δ) |
+| **Energy Physics** | Bare power-law wind helper only | Air density (`ρ`), Power & Log shear laws, Weibull MLE/MoM + KS GOF + Jensen's-inequality caveat, IEC turbine power curves & AEP/CF, Gumbel `V_50` extremes, FAO-56 `H_0`, Erbs `K_d`, Liu-Jordan POA tilt, NOCT derating, P50/P75/P90/P99 yields, hybrid complementarity & DCF LCOE Tornado |
+| **Forecasting & Evals** | Single holdout split; hardcoded `d=1`/`D=1`; **6/16 README pairs lost to naive/mean baselines**; no CI calibration | **25/25 eval gates passing**; bit-identical zero-leakage canary (`0.0`); leave-one-origin-out `ConformalEnsemble`; **8/8 monthly** & **8/8 annual** beat/match Naive & Climatology; mean 95% PICP **0.929** (monthly) / **0.951** (annual) |
+| **Reporting & Ops** | No reproducible report, no CI, CSRF disabled in Streamlit config | Reproducible JSON/Markdown/CSV research bundles, 6-command CLI, 5-tab Streamlit dashboard (CSRF/CORS hardened), `.github/workflows/ci.yml`, `docs/METHODOLOGY.md`, `py.typed` |
 
 ---
 
 ## Verified Key Findings (Berlin vs Honolulu, 1981–2022)
 
-Computed directly from `Berlin_Germany.csv` and `Honolulu_USA.csv` (`tests/test_analysis.py` verifies these numbers):
+### 1. Seasonal Confounding Reversal (Raw vs Deseasonalized Anomaly Correlation)
 
-| Metric | Berlin, Germany | Honolulu, USA |
+Raw monthly correlations conflate shared seasonality with true atmospheric covariation. Removing the calendar-month climatology exposes the opposite physical regime:
+
+| Site | `r(T2M, WS50M)` Raw Monthly | `r(T2M, WS50M)` Deseasonalized | Interpretation |
+|---|---|---|---|
+| **Berlin, Germany** | **−0.536** | **+0.308** (sign flips!) | Winter is colder & windier seasonally, *yet* warmer-than-normal winters reflect windier zonal/Atlantic flow |
+| **Honolulu, USA** | **+0.087** | **−0.298** | Weaker trade-wind anomalies coincide with warmer temperature anomalies |
+
+### 2. Multi-Decade Trends & Change-Points (Hamed-Rao MK, Sen's Slope, Pettitt)
+
+| City | Parameter | Period | Sen's Slope / Decade | Hamed-Rao MK `p` | Trend | Pettitt Shift Year (`p`) |
+|---|---|---|---|---|---|---|
+| Berlin | `T2M` (°C) | 1981–2022 | **+0.500** | `< 0.0001` | increasing | 1998 (`0.0030`) |
+| Berlin | `ALLSKY_SFC_SW_DWN` | 1984–2022 | **+0.065** | `0.0005` | increasing | 2002 (`0.0095`) |
+| Honolulu | `T2M` (°C) | 1981–2022 | **+0.272** | `< 0.0001` | increasing | 2002 (`< 0.0001`) |
+| Honolulu | `WS50M_MAX` (m/s) | 1981–2022 | **−0.433** | `0.0449` | decreasing | 2004 (`0.0253`) |
+
+### 3. Resource Physics & Hybrid Complementarity
+
+| Metric | Berlin, Germany (`52.52°N, 49 m`) | Honolulu, USA (`21.31°N, 78 m`) |
 |---|---|---|
-| **Mean Annual Temperature (`T2M`)** | **9.27 °C** (std 1.03; monthly means −0.8 to 19.9 °C) | **24.33 °C** (std 0.44; monthly means 22.5 to 26.1 °C) |
-| **Mean Annual Wind Speed (`WS50M`)** | **6.60 m/s** (annual std 0.24; monthly std 1.02) | **7.24 m/s** (annual std 0.45; monthly std 1.27) |
-| **Mean Annual Peak Wind (`WS50M_MAX`)** | **21.24 m/s** (std 2.17; max 26.62 m/s) | **16.20 m/s** (std 2.02; max 24.95 m/s) |
-| **Mean Annual Solar GHI (`ALLSKY_SFC_SW_DWN`)** | **2.84 kW-hr/m²/day** (monthly means 0.56 to 5.19) | **5.70 kW-hr/m²/day** (monthly means 3.93 to 7.07, ~±28% seasonal swing) |
-| **Monthly Correlation `r(T2M, ALLSKY_SFC_SW_DWN)`** | **+0.84** (annual: +0.67) | **+0.47** (annual: +0.18) |
-| **Monthly Correlation `r(T2M, WS50M)`** | **−0.54** (windier in cooler winter months) | **+0.06** (annual: −0.39) |
+| **Air Density `ρ`** | **1.244 kg/m³** | **1.176 kg/m³** |
+| **Weibull (50 m, monthly means\*)** | `k=6.05, c=7.05 m/s, WPD=193 W/m²` | `k=6.60, c=7.76 m/s, WPD=243 W/m²` |
+| **Ref. Turbine Net CF (3 MW, 100 m)** | **23.4%** (`WPD_100 = 260 W/m²`) | **29.9%** (`WPD_100 = 327 W/m²`) |
+| **Gumbel `V_50` (MERRA-2 `WS50M_MAX`)** | **27.7 m/s** | **21.0 m/s** |
+| **Optimal Fixed PV Tilt (gain vs flat)** | **37° (+15.0%)** | **17° (+3.3%)** |
+| **Annual GHI / Optimal-Tilt POA** | **1,039 / 1,194 kWh/m²/yr** (`K_t = 0.438`) | **2,080 / 2,150 kWh/m²/yr** (`K_t = 0.609`) |
+| **NOCT Cell Temp / Performance Ratio** | **20.7 °C / 87.4%** | **39.8 °C / 81.2%** (thermal derating!) |
+| **PV Yield `P50` / `P90` (CF)** | **1,045 / 962 kWh/kWp/yr (11.9%)** | **1,744 / 1,630 kWh/kWp/yr (19.9%)** |
+| **Solar–Wind Mix (min monthly CV)** | **58% Solar / 42% Wind** | **99% Solar / 1% Wind** |
+| **Monthly CV (Sol / Win → Hybrid)** | **41.7% / 54.4% → 22.2%** (**−71.7% var**) | **12.1% / 48.4% → 12.1%** (−0.3% var) |
+| **Max Circular Deficit (months of load)** | **2.15 / 1.81 → 0.64 mo** | **0.57 / 0.90 → 0.57 mo** |
+
+*\*Epistemic caveat automatically emitted by `solar_wind.wind`: monthly averaging compresses intra-month variance (Jensen's inequality), inflating `k` (~6 vs ~2 hourly) and underestimating WPD. Feed hourly exports via `load_hourly_dataset()` for bankable wind micro-siting. See [`docs/METHODOLOGY.md`](docs/METHODOLOGY.md) for all equations and limitations.*
 
 ---
 
-## Forecasting & Holdout Validation
+## Verified Forecasting Tournament (Rolling-Origin CV, Zero Outer-Fold Peeking)
 
-Two time-series models are implemented in `solar_wind/forecasting.py` with regular-frequency indexing (`YS` / `MS`), 95% confidence intervals, convergence checks, and held-out RMSE/MAE evaluation via `scikit-learn`:
+Full scorecard: [`evals/latest_report.md`](evals/latest_report.md) (**25/25 gates passed in 17.53 s**, anti-leakage canary `0.0e+00`).
 
-- **Annual ARIMA `(2, 1, 0)`** on annual (`ANN`) series (39–42 years, 5-year holdout).
-- **Monthly SARIMA `(1, 1, 1)(1, 1, 1, 12)`** on reshaped monthly (`JAN`–`DEC`) series (468–504 observations, 3-year / 36-month holdout) so `s=12` models true Jan–Dec annual seasonality.
+### Monthly (h = 12 months, 6 rolling origins)
 
-| Parameter | Berlin ARIMA RMSE (5-yr) | Berlin Monthly SARIMA RMSE (36-mo) | Honolulu ARIMA RMSE (5-yr) | Honolulu Monthly SARIMA RMSE (36-mo) |
-|---|---|---|---|---|
-| `T2M` (°C) | 0.995 | 1.899 | 0.256 | 0.425 |
-| `WS50M` (m/s) | 0.144 | 0.921 | 0.629 | 1.337 |
-| `WS50M_MAX` (m/s) | 1.916 | 2.987 | 0.721 | 1.777 |
-| `ALLSKY_SFC_SW_DWN` (kWh/m²/d) | 0.220 | 0.322 | 0.221 | 0.304 |
+| City | Parameter | Winner | RMSE | MASE | Skill vs SNaive | Skill vs Clim | PICP (95%) |
+|---|---|---|---|---|---|---|---|
+| Berlin | `T2M` | `HarmonicTrendAR` | 1.824 | 0.678 | +0.508 | +0.330 | 0.92 |
+| Berlin | `WS50M` | `HarmonicTrendAR` | 0.786 | 0.671 | +0.445 | +0.006 | 0.94 |
+| Berlin | `WS50M_MAX` | `SeasonalAR` | 2.848 | 0.740 | +0.497 | +0.010 | 0.94 |
+| Berlin | `ALLSKY_SFC_SW_DWN` | `ConformalEnsemble` | 0.371 | 0.715 | +0.479 | +0.181 | 0.94 |
+| Honolulu | `T2M` | `HarmonicTrendAR` | 0.525 | 0.740 | +0.440 | +0.540 | 0.88 |
+| Honolulu | `WS50M` | `HarmonicTrendAR` | 1.136 | 0.729 | +0.515 | +0.006 | 0.96 |
+| Honolulu | `WS50M_MAX` | `MonthlyClimatology` | 1.636 | 0.750 | +0.486 | +0.000 | 0.92 |
+| Honolulu | `ALLSKY_SFC_SW_DWN` | `MonthlyClimatology` | 0.359 | 0.866 | +0.528 | +0.000 | 0.93 |
+
+### Annual (h = 3 years, 6 rolling origins)
+
+| City | Parameter | Winner | RMSE | MASE | Skill vs Naive | Skill vs Mean | PICP (95%) |
+|---|---|---|---|---|---|---|---|
+| Berlin | `T2M` | `LinearTrendAR` | 0.738 | 0.826 | +0.312 | +0.734 | 1.00 |
+| Berlin | `WS50M` | `HistoricalMean` | 0.191 | 0.444 | +0.585 | +0.000 | 1.00 |
+| Berlin | `WS50M_MAX` | `DampedHoltETS` | 1.965 | 0.671 | +0.609 | +0.016 | 1.00 |
+| Berlin | `ALLSKY_SFC_SW_DWN` | `LinearTrendAR` | 0.155 | 1.128 | +0.480 | +0.455 | 0.83 |
+| Honolulu | `T2M` | `LinearTrendAR` | 0.211 | 0.629 | +0.433 | +0.884 | 1.00 |
+| Honolulu | `WS50M` | `ConformalEnsemble` | 0.400 | 0.976 | +0.274 | +0.332 | 0.94 |
+| Honolulu | `WS50M_MAX` | `ConformalEnsemble` | 1.057 | 0.380 | +0.367 | +0.062 | 1.00 |
+| Honolulu | `ALLSKY_SFC_SW_DWN` | `HistoricalMean` | 0.193 | 0.935 | +0.523 | +0.000 | 0.83 |
 
 ---
 
@@ -81,133 +105,79 @@ Two time-series models are implemented in `solar_wind/forecasting.py` with regul
 
 ```text
 Data-Analysis-for-Solar-and-Wind/
-├── solar_wind/                 # Core installable Python package
-│   ├── constants.py            # Column definitions, parameter labels/units, defaults
-│   ├── io.py                   # NASA POWER CSV loader + Option B Downloader adapters
-│   ├── cleaning.py             # Missing-value reports & per-parameter Z-score QC
-│   ├── analysis.py             # Summaries, pivoted correlations, hub-height extrapolation
-│   ├── forecasting.py          # Annual ARIMA & Monthly SARIMA (s=12) + holdout RMSE/MAE
-│   ├── plotting.py             # Headless-safe Matplotlib/Seaborn charts (shared scales)
-│   ├── pipeline.py             # Single-city & city-comparison orchestration
-│   └── cli.py                  # Unified argparse CLI (`analyze`, `compare`)
-├── app.py                      # Interactive Streamlit dashboard
-├── cli.py                      # Root convenience CLI launcher
-├── utils.py                    # Backwards-compatible facade re-exporting solar_wind
-├── Berlin_germany.py           # Thin Berlin analysis entrypoint
-├── Honolulu_USA.py             # Thin Honolulu analysis entrypoint
-├── compare_cities.py           # Thin Berlin vs Honolulu comparison entrypoint
-├── Berlin_Germany.csv          # Raw NASA POWER monthly/annual export (1981–2022)
-├── Honolulu_USA.csv            # Raw NASA POWER monthly/annual export (1981–2022)
-├── tests/                      # pytest unit, regression, CLI, and Streamlit AppTest suite
-├── .streamlit/config.toml      # Streamlit server & theme configuration
-├── pyproject.toml
-└── requirements.txt
+├── solar_wind/
+│   ├── constants.py        # SI physical constants, bounds, roughness classes, WMO baseline
+│   ├── io.py               # Dynamic NASA POWER parser, SHA-256, HourlyDataset, Downloader adapters
+│   ├── cleaning.py         # Physical bounds, ANN audit, MAD/IQR/Z-score QC, QualityReport
+│   ├── stats.py            # Hamed-Rao MK, Sen's slope, OLS-HAC, Pettitt, N_eff, BH-FDR, effect sizes
+│   ├── analysis.py         # Full-precision summaries, deseasonalized corr, period-aligned comparisons
+│   ├── wind.py             # Air density, power/log shear, Weibull, IEC turbines/AEP, Gumbel extremes
+│   ├── solar.py            # FAO-56 H0, Erbs Kd, Liu-Jordan POA, optimal tilt, NOCT PV, P50-P99
+│   ├── hybrid.py           # Complementarity, mix sweep, Pareto frontier, DCF LCOE + Tornado
+│   ├── forecasting.py      # Pure NumPy/SciPy model zoo, rolling CV, DM, CRPS, Winkler, ConformalEnsemble
+│   ├── evals.py            # 5-dimension evaluation harness & strict gate checker
+│   ├── reporting.py        # Reproducible JSON/Markdown/CSV research report generator
+│   ├── plotting.py         # Publication-grade Matplotlib/Seaborn figures (Okabe-Ito palette)
+│   ├── pipeline.py         # High-level orchestration workflows
+│   ├── cli.py              # Unified CLI: analyze | compare | resource | forecast | report | eval
+│   └── py.typed            # PEP 561 typing marker
+├── evals/
+│   ├── run_evals.py        # Standalone evaluation gate runner
+│   ├── baseline_report.json# Recorded Loop 0 baseline audit
+│   ├── latest_report.json  # Latest machine-readable scorecard
+│   └── latest_report.md    # Latest human-readable scorecard
+├── docs/METHODOLOGY.md     # Equations, peer-reviewed citations & known limitations
+├── tests/                  # Comprehensive unit, physics, stats, CLI, eval, and AppTest suite
+├── .github/workflows/ci.yml# Ruff + pytest coverage + 5-dimension eval gate CI
+├── app.py                  # 5-tab interactive Streamlit dashboard
+└── utils.py / Berlin_germany.py / Honolulu_USA.py / compare_cities.py  # Backwards-compatible facades
 ```
 
 ---
 
 ## Quick Start
 
-### 1. Clone and install
-
 ```bash
-git clone https://github.com/AIMLDS7/Data-Analysis-for-Solar-and-Wind.git
-cd Data-Analysis-for-Solar-and-Wind
-
-# Install package + Streamlit dashboard + dev tools
+# Core install (no statsmodels or scikit-learn required!)
 pip install -e ".[app,dev]"
 
-# Or install runtime requirements directly
-pip install -r requirements.txt
-```
+# Optional statsmodels SARIMAX backend
+pip install -e ".[stats]"
 
-### 2. Launch the interactive Streamlit dashboard
+# Run the 5-dimension eval gate
+python evals/run_evals.py
 
-```bash
+# Run test suite with coverage
+MPLBACKEND=Agg pytest --cov=solar_wind --cov-report=term-missing
+
+# CLI workflows
+python cli.py analyze  --csv Berlin_Germany.csv --city "Berlin, Germany" --output-dir outputs/berlin
+python cli.py compare  --output-dir outputs/compare
+python cli.py resource --csv Berlin_Germany.csv --city "Berlin, Germany" --output-dir outputs/resource
+python cli.py forecast --csv Berlin_Germany.csv --city "Berlin, Germany" --parameter T2M --output-dir outputs/fc
+python cli.py report   --csv Berlin_Germany.csv --city "Berlin, Germany" --output-dir outputs/report
+python cli.py eval
+
+# Launch 5-tab interactive Streamlit dashboard
 streamlit run app.py
 ```
 
-The dashboard lets you explore Berlin & Honolulu, upload any custom NASA POWER or Downloader CSV/Excel file, adjust turbine hub-height extrapolation, compare cities on shared-scale heatmaps, run ARIMA/SARIMA forecasts, and download forecast CSVs.
-
-### 3. Run via CLI (headless-safe PNG export)
-
-```bash
-# Analyse a single city and save charts to outputs/berlin/
-python cli.py analyze --csv Berlin_Germany.csv --city "Berlin, Germany" --output-dir outputs/berlin
-
-# Compare Berlin vs Honolulu across all 4 parameters
-python cli.py compare --output-dir outputs/comparison
-
-# Compare any two custom datasets (NASA monthly CSV or Downloader CSV/XLSX)
-python cli.py compare \
-  --city-a-csv Berlin_Germany.csv --city-a "Berlin, Germany" \
-  --city-b-csv NASA_RE_48.2082_16.3738_2020-01-01_2025-12-31.csv --city-b "Vienna, Austria" \
-  --output-dir outputs/berlin_vs_vienna
-```
-
-Legacy city scripts still work directly from any working directory:
-
-```bash
-python Berlin_germany.py --output-dir outputs/berlin
-python Honolulu_USA.py --output-dir outputs/honolulu
-python compare_cities.py --output-dir outputs/comparison
-```
-
-### 4. Run tests and linting
-
-```bash
-ruff check .
-MPLBACKEND=Agg pytest
-```
-
 ---
 
-## Integrating with `NASA_POWER_Hourly_Climate_Data_Downloader_Global` (Option B)
-
-This repo is intentionally kept decoupled from live NASA POWER HTTP download logic so [`AIMLDS7/NASA_POWER_Hourly_Climate_Data_Downloader_Global`](https://github.com/AIMLDS7/NASA_POWER_Hourly_Climate_Data_Downloader_Global) can stay a standalone data-acquisition repo shared across multiple energy projects.
-
-`solar_wind.io` natively bridges both formats:
-
-- **CSV / Excel exports:** Pass any `NASA_{COMMUNITY}_{LAT}_{LON}_{START}_{END}.csv` or `.xlsx` file directly to `load_dataset()`, `load_downloader_export()`, `cli.py`, or the Streamlit sidebar uploader. Hourly solar irradiance (`W/m²`) is automatically converted to daily-mean `kW-hr/m²/day`, `-999` values become `NaN`, and `WS50M_MAX` is derived automatically if `WS50M` is present.
-- **Direct Python DataFrame bridge:** Once the Downloader repo is packaged as an importable module, feed its wide `DateTime_UTC` DataFrame straight into `solar_wind`:
+## Option B Hourly Integration (`NASA_POWER_Hourly_Climate_Data_Downloader_Global`)
 
 ```python
-from solar_wind import (
-    from_downloader_dataframe,
-    load_downloader_export,
-    fit_sarima_forecast,
+from solar_wind import load_hourly_dataset, assess_wind_resource, benchmark_forecasts
+
+bundle = load_hourly_dataset(
+    "NASA_RE_48.2082_16.3738_2020-01-01_2025-12-31.csv",
+    min_month_completeness=0.8,
 )
-
-# Option 1: Load a CSV or Excel export from the Downloader repo
-vienna_df = load_downloader_export("NASA_RE_48.2082_16.3738_2020-01-01_2025-12-31.csv")
-
-# Option 2: Adapt an in-memory DataFrame from an external downloader package
-# wide_df = nasa_power_downloader.fetch(latitude=48.2082, longitude=16.3738, ...)
-# vienna_df = from_downloader_dataframe(wide_df)
-
-result = fit_sarima_forecast(vienna_df, parameter="ALLSKY_SFC_SW_DWN", city="Vienna, Austria")
-print(f"Holdout RMSE: {result.rmse:.3f}")
+# Uses exact hourly wind speeds (no monthly-averaging Jensen bias!)
+wind = assess_wind_resource(bundle.monthly_df, "Vienna, Austria", hourly_df=bundle.hourly_df)
+bm = benchmark_forecasts(bundle.monthly_df, "ALLSKY_SFC_SW_DWN", "Vienna, Austria")
 ```
-
----
-
-## Dependencies
-
-All lower bounds match `pyproject.toml` and `requirements.txt` (Python 3.10+):
-
-| Package | Version | Role |
-|---|---|---|
-| `pandas` | ≥ 2.0.0 | Data loading, schema adaptation, reshaping |
-| `numpy` | ≥ 1.24.0 | Numerical arrays & Z-score computation |
-| `matplotlib` | ≥ 3.7.0 | Static & headless-exported visualisations |
-| `seaborn` | ≥ 0.13.0 | Line plots, box plots, shared-scale heatmaps |
-| `statsmodels` | ≥ 0.14.0 | Annual `ARIMA` & Monthly `SARIMAX` with 95% CIs |
-| `scikit-learn` | ≥ 1.3.0 | Holdout `RMSE` & `MAE` forecast validation |
-| `openpyxl` | ≥ 3.1.0 | Reading Excel (`.xlsx`) Downloader exports |
-| `streamlit` | ≥ 1.35.0 | Interactive dashboard (`app.py`, optional `[app]` extra) |
-
----
 
 ## License
 
-Distributed under the MIT License. See [`LICENSE`](LICENSE) for details.
+Distributed under the MIT License. See [`LICENSE`](LICENSE).

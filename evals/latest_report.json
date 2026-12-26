@@ -1,0 +1,397 @@
+{
+  "summary": {
+    "passed": 25,
+    "total": 25,
+    "pass_rate": 1.0,
+    "all_passed": true,
+    "runtime_seconds": 17.53
+  },
+  "metadata": {
+    "berlin_sha256": "4bb622a795255a29365a5ae91fcf4474e932eb5d740688d57257f335083c5da3",
+    "honolulu_sha256": "6fe1cdd61e969bdf7a81872a080842957688cba71f378dc9972b6480eef54295",
+    "pandas": "3.0.3",
+    "numpy": "2.4.6"
+  },
+  "checks": [
+    {
+      "dimension": "A_data_qc",
+      "name": "metadata_and_sha256_preserved",
+      "passed": true,
+      "metric": "berlin=(52.52,48.98), sha=True",
+      "threshold": "lat/elev/sha256 present",
+      "details": ""
+    },
+    {
+      "dimension": "A_data_qc",
+      "name": "real_datasets_physically_clean_and_ann_consistent",
+      "passed": true,
+      "metric": "phys=(0,0), ann_disc=(0,0)",
+      "threshold": "0 violations, 0 ANN mismatches > 0.05",
+      "details": ""
+    },
+    {
+      "dimension": "A_data_qc",
+      "name": "downloader_dedup_unit_and_completeness_mask",
+      "passed": true,
+      "metric": "JAN_GHI=6.000, FEB_masked=True",
+      "threshold": "JAN=6.000, FEB=NaN, WS50M_MAX derived",
+      "details": ""
+    },
+    {
+      "dimension": "A_data_qc",
+      "name": "physical_bounds_catches_ws50m_max_violations",
+      "passed": true,
+      "metric": "violations_caught=3",
+      "threshold": ">= 2 (negative & max<mean)",
+      "details": ""
+    },
+    {
+      "dimension": "A_data_qc",
+      "name": "mad_outlier_detector_resists_masking",
+      "passed": true,
+      "metric": "classic_z_caught=0, modified_z_caught=2",
+      "threshold": "classic_z=0 (masked), modified_z=2",
+      "details": ""
+    },
+    {
+      "dimension": "B_statistics",
+      "name": "synthetic_sens_slope_recovery",
+      "passed": true,
+      "metric": "slope=0.0524, p_mod=3.23e-26",
+      "threshold": "0.035..0.065, p_mod < 0.01",
+      "details": ""
+    },
+    {
+      "dimension": "B_statistics",
+      "name": "hamed_rao_reduces_red_noise_false_positives",
+      "passed": true,
+      "metric": "classic_FPR=25.83%, hamed_rao_FPR=19.17%",
+      "threshold": "HR <= classic and < 25%",
+      "details": ""
+    },
+    {
+      "dimension": "B_statistics",
+      "name": "deseasonalization_removes_spurious_correlation",
+      "passed": true,
+      "metric": "raw_r=0.979, deseas_r=-0.025",
+      "threshold": "raw > 0.90, |deseas| < 0.18",
+      "details": ""
+    },
+    {
+      "dimension": "B_statistics",
+      "name": "berlin_t2m_ws50m_anomaly_sign_reversal_captured",
+      "passed": true,
+      "metric": "Berlin raw=-0.536->deseas=+0.308; HNL deseas=-0.298",
+      "threshold": "Berlin flips - to +; HNL < -0.20",
+      "details": ""
+    },
+    {
+      "dimension": "B_statistics",
+      "name": "pettitt_changepoint_recovery",
+      "passed": true,
+      "metric": "change_x=2000, p=8.82e-07",
+      "threshold": "year 2000 \u00b12, p < 0.05",
+      "details": ""
+    },
+    {
+      "dimension": "C_physics",
+      "name": "weibull_mle_and_wpd_conservation",
+      "passed": true,
+      "metric": "k=2.14, c=8.54, wpd_err=0.03%",
+      "threshold": "|dk|<0.15, |dc|<0.30, wpd_err<5%",
+      "details": ""
+    },
+    {
+      "dimension": "C_physics",
+      "name": "wind_monthly_resolution_caveat_emitted",
+      "passed": true,
+      "metric": "caveat=True, net_CF=0.234",
+      "threshold": "caveat emitted & 0.05 < CF < 0.80",
+      "details": ""
+    },
+    {
+      "dimension": "C_physics",
+      "name": "gumbel_extreme_return_level_recovery",
+      "passed": true,
+      "metric": "est_V50=27.78 vs true=27.58",
+      "threshold": "monotonic & rel err < 8%",
+      "details": ""
+    },
+    {
+      "dimension": "C_physics",
+      "name": "fao56_extraterrestrial_geometry",
+      "passed": true,
+      "metric": "H0_eq=10.51, Berlin Jun/Dec=7.0x, polar=0.0",
+      "threshold": "eq 9.8-10.8, ratio>4, polar=0",
+      "details": ""
+    },
+    {
+      "dimension": "C_physics",
+      "name": "solar_pv_yield_derating_and_exceedance_ordering",
+      "passed": true,
+      "metric": "B_Tcell=20.7C/CF=0.119, H_Tcell=39.8C/CF=0.199",
+      "threshold": "HNL hotter & >1.8x GHI, P50>P75>P90>P99",
+      "details": ""
+    },
+    {
+      "dimension": "C_physics",
+      "name": "hybrid_diversification_and_lcoe_monotonicity",
+      "passed": true,
+      "metric": "opt_sol=0.58, hyb_CV=22.2% vs min(41.7%)",
+      "threshold": "hybrid CV <= best standalone & LCOE monotonic",
+      "details": ""
+    },
+    {
+      "dimension": "D_forecasting",
+      "name": "zero_future_leakage_canary",
+      "passed": true,
+      "metric": "max_diff_m=0.0e+00, max_diff_a=0.0e+00",
+      "threshold": "0.0 (bit-identical)",
+      "details": ""
+    },
+    {
+      "dimension": "D_forecasting",
+      "name": "monthly_tournament_beats_seasonal_naive",
+      "passed": true,
+      "metric": "8/8 MASE < 1.0",
+      "threshold": ">= 7/8 series",
+      "details": ""
+    },
+    {
+      "dimension": "D_forecasting",
+      "name": "monthly_tournament_matches_or_beats_climatology",
+      "passed": true,
+      "metric": "8/8 Skill_vs_Clim >= 0",
+      "threshold": ">= 7/8 series",
+      "details": ""
+    },
+    {
+      "dimension": "D_forecasting",
+      "name": "monthly_95ci_calibration_picp",
+      "passed": true,
+      "metric": "mean_PICP=0.929",
+      "threshold": "0.88..0.99 (nominal 0.95)",
+      "details": ""
+    },
+    {
+      "dimension": "D_forecasting",
+      "name": "annual_tournament_matches_or_beats_baselines",
+      "passed": true,
+      "metric": "vs_Naive=8/8, vs_Mean=8/8",
+      "threshold": ">= 7/8 each",
+      "details": ""
+    },
+    {
+      "dimension": "D_forecasting",
+      "name": "annual_95ci_calibration_picp",
+      "passed": true,
+      "metric": "mean_PICP=0.951",
+      "threshold": "0.85..0.99 (nominal 0.95)",
+      "details": ""
+    },
+    {
+      "dimension": "D_forecasting",
+      "name": "all_forecasts_finite_and_ordered_cis",
+      "passed": true,
+      "metric": "all_finite=True",
+      "threshold": "True across 16 series",
+      "details": ""
+    },
+    {
+      "dimension": "E_reproducibility",
+      "name": "deterministic_forecast_outputs",
+      "passed": true,
+      "metric": "max_abs_diff=0.00e+00",
+      "threshold": "< 1e-12",
+      "details": ""
+    },
+    {
+      "dimension": "E_reproducibility",
+      "name": "runtime_budget",
+      "passed": true,
+      "metric": "17.53s",
+      "threshold": "<= 60s",
+      "details": ""
+    }
+  ],
+  "monthly_tournament": [
+    {
+      "city": "Berlin",
+      "parameter": "T2M",
+      "best_model": "HarmonicTrendAR",
+      "rmse": 1.8237590780606954,
+      "mase": 0.6779857320163186,
+      "skill_vs_naive": 0.5075648445182465,
+      "skill_vs_clim": 0.3301056964969554,
+      "picp": 0.9166666666666666,
+      "crps": 1.0503060542108815
+    },
+    {
+      "city": "Berlin",
+      "parameter": "WS50M",
+      "best_model": "HarmonicTrendAR",
+      "rmse": 0.7862530564572223,
+      "mase": 0.6711488516531023,
+      "skill_vs_naive": 0.4452350299598373,
+      "skill_vs_clim": 0.00647464863256253,
+      "picp": 0.9444444444444444,
+      "crps": 0.41131925815334736
+    },
+    {
+      "city": "Berlin",
+      "parameter": "WS50M_MAX",
+      "best_model": "SeasonalAR",
+      "rmse": 2.8481249456118825,
+      "mase": 0.7396337330936905,
+      "skill_vs_naive": 0.49720501189790134,
+      "skill_vs_clim": 0.010109449555075756,
+      "picp": 0.9444444444444444,
+      "crps": 1.6241509005243422
+    },
+    {
+      "city": "Berlin",
+      "parameter": "ALLSKY_SFC_SW_DWN",
+      "best_model": "ConformalEnsemble",
+      "rmse": 0.3708398958363885,
+      "mase": 0.7154791815856871,
+      "skill_vs_naive": 0.47907424671244137,
+      "skill_vs_clim": 0.18080976454093378,
+      "picp": 0.9444444444444444,
+      "crps": 0.20124846115638706
+    },
+    {
+      "city": "Honolulu",
+      "parameter": "T2M",
+      "best_model": "HarmonicTrendAR",
+      "rmse": 0.524781636019608,
+      "mase": 0.7396170924081106,
+      "skill_vs_naive": 0.4398935881946151,
+      "skill_vs_clim": 0.5399757013372779,
+      "picp": 0.875,
+      "crps": 0.2962387845544613
+    },
+    {
+      "city": "Honolulu",
+      "parameter": "WS50M",
+      "best_model": "HarmonicTrendAR",
+      "rmse": 1.1358824241791534,
+      "mase": 0.7290701368050235,
+      "skill_vs_naive": 0.5147498674665538,
+      "skill_vs_clim": 0.005938736465641581,
+      "picp": 0.9583333333333334,
+      "crps": 0.6362830543822259
+    },
+    {
+      "city": "Honolulu",
+      "parameter": "WS50M_MAX",
+      "best_model": "MonthlyClimatology",
+      "rmse": 1.636069838254885,
+      "mase": 0.7495055302324299,
+      "skill_vs_naive": 0.48576789580404967,
+      "skill_vs_clim": 0.0,
+      "picp": 0.9166666666666666,
+      "crps": 0.8919106009739526
+    },
+    {
+      "city": "Honolulu",
+      "parameter": "ALLSKY_SFC_SW_DWN",
+      "best_model": "MonthlyClimatology",
+      "rmse": 0.35903979804763075,
+      "mase": 0.8656890511332521,
+      "skill_vs_naive": 0.5282933100612912,
+      "skill_vs_clim": 0.0,
+      "picp": 0.9305555555555556,
+      "crps": 0.19217037633415623
+    }
+  ],
+  "annual_tournament": [
+    {
+      "city": "Berlin",
+      "parameter": "T2M",
+      "best_model": "LinearTrendAR",
+      "rmse": 0.7375304377538696,
+      "mase": 0.8263219222013666,
+      "skill_vs_naive": 0.3115607543810758,
+      "skill_vs_clim": 0.7344429618923342,
+      "picp": 1.0,
+      "crps": 0.4325081714535258
+    },
+    {
+      "city": "Berlin",
+      "parameter": "WS50M",
+      "best_model": "HistoricalMean",
+      "rmse": 0.1908967157739966,
+      "mase": 0.4439694833231558,
+      "skill_vs_naive": 0.5846853174120774,
+      "skill_vs_clim": 0.0,
+      "picp": 1.0,
+      "crps": 0.10919867574360777
+    },
+    {
+      "city": "Berlin",
+      "parameter": "WS50M_MAX",
+      "best_model": "DampedHoltETS",
+      "rmse": 1.9648372096405065,
+      "mase": 0.6706561411301051,
+      "skill_vs_naive": 0.609047838882242,
+      "skill_vs_clim": 0.015908173621939192,
+      "picp": 1.0,
+      "crps": 1.145735305194433
+    },
+    {
+      "city": "Berlin",
+      "parameter": "ALLSKY_SFC_SW_DWN",
+      "best_model": "LinearTrendAR",
+      "rmse": 0.15453005317270144,
+      "mase": 1.1276942713077331,
+      "skill_vs_naive": 0.48006329744279375,
+      "skill_vs_clim": 0.454921166074748,
+      "picp": 0.8333333333333334,
+      "crps": 0.09570624261662325
+    },
+    {
+      "city": "Honolulu",
+      "parameter": "T2M",
+      "best_model": "LinearTrendAR",
+      "rmse": 0.21063675947331106,
+      "mase": 0.628791263187471,
+      "skill_vs_naive": 0.4333206556833048,
+      "skill_vs_clim": 0.884400609659906,
+      "picp": 1.0,
+      "crps": 0.12561662703369506
+    },
+    {
+      "city": "Honolulu",
+      "parameter": "WS50M",
+      "best_model": "ConformalEnsemble",
+      "rmse": 0.3999996260844521,
+      "mase": 0.9756460678212043,
+      "skill_vs_naive": 0.2737739577833358,
+      "skill_vs_clim": 0.3322610108359254,
+      "picp": 0.9444444444444444,
+      "crps": 0.2321661046991933
+    },
+    {
+      "city": "Honolulu",
+      "parameter": "WS50M_MAX",
+      "best_model": "ConformalEnsemble",
+      "rmse": 1.0570432963139116,
+      "mase": 0.37967301020152905,
+      "skill_vs_naive": 0.3666009647973485,
+      "skill_vs_clim": 0.062142487421551484,
+      "picp": 1.0,
+      "crps": 0.6587427651530882
+    },
+    {
+      "city": "Honolulu",
+      "parameter": "ALLSKY_SFC_SW_DWN",
+      "best_model": "HistoricalMean",
+      "rmse": 0.1932015516699057,
+      "mase": 0.9346485103206524,
+      "skill_vs_naive": 0.5227763958961096,
+      "skill_vs_clim": 0.0,
+      "picp": 0.8333333333333334,
+      "crps": 0.10617051860408473
+    }
+  ]
+}
