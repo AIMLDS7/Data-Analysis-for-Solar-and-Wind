@@ -192,7 +192,7 @@ def test_fetch_nasa_power_monthly_builds_canonical_schema_and_metadata() -> None
 
     t2m = df.loc[df["PARAMETER"] == "T2M"].iloc[0]
     month_days = (31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
-    expected_ann = sum(value * days for value, days in zip(range(1, 13), month_days)) / 365
+    expected_ann = sum(value * days for value, days in zip(range(1, 13), month_days, strict=True)) / 365
     assert t2m["JAN"] == pytest.approx(1.0)
     assert t2m["ANN"] == pytest.approx(expected_ann)
     ws_max = df.loc[df["PARAMETER"] == "WS50M_MAX"].iloc[0]
