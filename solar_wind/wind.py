@@ -15,7 +15,8 @@ from typing import Literal
 
 import numpy as np
 import pandas as pd
-from scipy import integrate, optimize, stats as scipy_stats
+from scipy import integrate
+from scipy import stats as scipy_stats
 from scipy.special import gamma as gamma_fn
 
 from solar_wind.constants import (

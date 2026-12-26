@@ -33,8 +33,8 @@ from solar_wind.forecasting import (
 from solar_wind.hybrid import assess_hybrid_complementarity
 from solar_wind.io import to_monthly_wide
 from solar_wind.plotting import (
-    plot_anomaly_bars,
     plot_annual_trend,
+    plot_anomaly_bars,
     plot_city_annual_comparison,
     plot_city_monthly_boxplot,
     plot_city_monthly_heatmaps,

@@ -25,7 +25,8 @@ from typing import Literal
 
 import numpy as np
 import pandas as pd
-from scipy import optimize, stats as scipy_stats
+from scipy import optimize
+from scipy import stats as scipy_stats
 
 from solar_wind.constants import (
     DEFAULT_ARIMA_ORDER,
@@ -1074,8 +1075,8 @@ def _fit_statsmodels_sarimax(
 ) -> _ModelOutput:
     """Optional exact statsmodels ARIMA/SARIMAX adapter (only called when installed)."""
     if seasonal_order is None:
-        from statsmodels.tsa.arima.model import ARIMA
         from statsmodels.tools.sm_exceptions import ConvergenceWarning
+        from statsmodels.tsa.arima.model import ARIMA
 
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", ConvergenceWarning)
@@ -1085,8 +1086,8 @@ def _fit_statsmodels_sarimax(
         se = np.asarray(fc.se_mean, dtype=float)
         resid = np.asarray(fit.resid, dtype=float)[sum(order) :]
     else:
-        from statsmodels.tsa.statespace.sarimax import SARIMAX
         from statsmodels.tools.sm_exceptions import ConvergenceWarning
+        from statsmodels.tsa.statespace.sarimax import SARIMAX
 
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", ConvergenceWarning)
@@ -1268,7 +1269,7 @@ def _evaluate_rolling_cv(
         ranked = sorted(non_naive, key=lambda m: mses[m])[:3]
         inv = np.array([1.0 / max(mses[m], 1e-12) for m in ranked], dtype=float)
         inv /= np.sum(inv)
-        return {m: float(w) for m, w in zip(ranked, inv)}
+        return {m: float(w) for m, w in zip(ranked, inv, strict=True)}
 
     def _blend_origin(o_idx: int, weights: dict[str, float]) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         actual_o = err_store[next(iter(weights))][o_idx]["actual"]

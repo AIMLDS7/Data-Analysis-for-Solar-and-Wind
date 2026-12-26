@@ -44,8 +44,8 @@ from solar_wind.hybrid import (  # noqa: E402
 )
 from solar_wind.io import DatasetMetadata, fetch_nasa_power_monthly, to_monthly_wide  # noqa: E402
 from solar_wind.plotting import (  # noqa: E402
-    plot_anomaly_bars,
     plot_annual_trend,
+    plot_anomaly_bars,
     plot_city_annual_comparison,
     plot_city_monthly_boxplot,
     plot_city_monthly_heatmaps,
@@ -392,7 +392,7 @@ def main() -> None:
         for start in range(0, len(kpi_cards), 3):
             row_cards = kpi_cards[start : start + 3]
             columns = st.columns(len(row_cards))
-            for column, (label, value, delta) in zip(columns, row_cards):
+            for column, (label, value, delta) in zip(columns, row_cards, strict=True):
                 column.metric(label, value, delta=delta)
 
         selected_param = st.selectbox(

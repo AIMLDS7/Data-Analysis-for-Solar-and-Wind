@@ -216,4 +216,4 @@ def test_fetch_nasa_power_monthly_validates_coordinates_before_request() -> None
             start_year=2021,
             end_year=2021,
         )
-\n
+
