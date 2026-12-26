@@ -1,6 +1,6 @@
 [server]
 headless = true
-address = "127.0.0.1"
+# Leave address unset so Streamlit binds to all interfaces in hosted deployments.
 enableCORS = true
 enableXsrfProtection = true
 
