@@ -196,70 +196,76 @@ def main() -> None:
         )
 
         st.divider()
-        st.subheader("Fetch a city from NASA POWER")
+        st.subheader("Fetch from NASA POWER")
         st.caption(
-            "Request monthly renewable-energy data directly from NASA. "
+            "Choose a preset or enter coordinates for a custom site. "
             "No API key is needed."
         )
-        nasa_city_options = [*NASA_POWER_CITIES, "Custom coordinates"]
         nasa_city_choice = st.selectbox(
-            "NASA POWER city",
-            options=nasa_city_options,
+            "NASA POWER location",
+            options=[*NASA_POWER_CITIES, "Custom coordinates"],
             index=2,
             key="nasa_power_city_choice",
+            help="Choose a named city, or use coordinates for another location.",
         )
         if nasa_city_choice == "Custom coordinates":
-            nasa_city_name = st.text_input(
-                "City name",
-                value="My city",
-                key="nasa_power_custom_city_name",
-            )
-            nasa_latitude = st.number_input(
+            st.caption("Custom sites are labeled by their coordinates.")
+            coordinate_columns = st.columns(2)
+            nasa_latitude = coordinate_columns[0].number_input(
                 "Latitude",
                 min_value=-90.0,
                 max_value=90.0,
                 value=0.0,
-                step=0.01,
+                step=0.1,
                 format="%.4f",
+                help="North is positive; south is negative.",
                 key="nasa_power_custom_latitude",
             )
-            nasa_longitude = st.number_input(
+            nasa_longitude = coordinate_columns[1].number_input(
                 "Longitude",
                 min_value=-180.0,
                 max_value=180.0,
                 value=0.0,
-                step=0.01,
+                step=0.1,
                 format="%.4f",
+                help="East is positive; west is negative.",
                 key="nasa_power_custom_longitude",
             )
+            nasa_city_name = f"Custom site ({nasa_latitude:.4f}, {nasa_longitude:.4f})"
         else:
             nasa_city_name = nasa_city_choice
             nasa_latitude, nasa_longitude = NASA_POWER_CITIES[nasa_city_choice]
             st.caption(
-                f"Coordinates: {nasa_latitude:.4f}, {nasa_longitude:.4f}"
+                f"NASA POWER coordinates: {nasa_latitude:.4f}°, {nasa_longitude:.4f}°"
             )
 
         latest_complete_year = date.today().year - 1
         with st.form("nasa_power_fetch_form"):
-            nasa_start_year = st.number_input(
+            year_columns = st.columns(2)
+            nasa_start_year = year_columns[0].number_input(
                 "Start year",
                 min_value=1981,
                 max_value=latest_complete_year,
-                value=1981,
+                value=1984,
                 step=1,
+                help="Solar radiation data starts in 1984. Meteorology is available from 1981.",
             )
-            nasa_end_year = st.number_input(
+            nasa_end_year = year_columns[1].number_input(
                 "End year",
                 min_value=1981,
                 max_value=latest_complete_year,
                 value=latest_complete_year,
                 step=1,
+                help="Use the latest complete year for a full January–December record.",
             )
-            nasa_fetch_submitted = st.form_submit_button("Fetch and add city")
+            nasa_fetch_submitted = st.form_submit_button(
+                "Fetch and add city",
+                type="primary",
+                use_container_width=True,
+            )
 
         st.caption(
-            "NASA meteorology begins in 1981; solar observations begin in 1984. "
-            "Fetched cities stay in this browser session."
+            "Fetched data joins the existing city selector and is kept for this browser session."
         )
         if st.button(
             "Clear fetched NASA cities",

@@ -178,7 +178,7 @@ If the repository or file is not suggested automatically, enter these values man
 
 ## Fetch cities directly from NASA POWER
 
-In the [live dashboard](https://data-analysis-for-solar-and-wind.streamlit.app/), open **Fetch a city from NASA POWER** in the sidebar. Choose one of the preset locations or enter a city name and coordinates, set the year range, and select **Fetch and add city**. The fetched city appears in the existing overview, comparison, resource, and forecasting controls. Multiple fetched cities can be compared during the same browser session.
+In the [live dashboard](https://data-analysis-for-solar-and-wind.streamlit.app/), open **Fetch from NASA POWER** in the sidebar. Choose one of the named presets or select **Custom coordinates**. Custom sites are labeled from their latitude and longitude so the displayed location always matches the NASA request. Set the year range and select **Fetch and add city**. The fetched location appears in the existing overview, comparison, resource, and forecasting controls. Start at 1984 to include solar data; meteorology is available from 1981. Multiple fetched locations can be compared during the same browser session.
 
 The dashboard requests monthly Renewable Energy community data for temperature, 50 m wind, maximum 50 m wind, and solar irradiance. No API key is required. NASA POWER returns the grid cell nearest the supplied coordinates; meteorological monthly data go back to 1981, while solar data begin in 1984. See the [NASA POWER monthly API](https://power.larc.nasa.gov/docs/services/api/temporal/monthly/) documentation.
 
