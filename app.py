@@ -6,11 +6,12 @@ import io
 from pathlib import Path
 
 import matplotlib
+
+matplotlib.use("Agg")
+
 import matplotlib.pyplot as plt
 import pandas as pd
 import streamlit as st
-
-matplotlib.use("Agg")
 
 from solar_wind.analysis import (  # noqa: E402
     available_parameters,
