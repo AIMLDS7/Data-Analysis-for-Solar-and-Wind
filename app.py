@@ -220,18 +220,28 @@ def main() -> None:
         )
         summary_df = compute_parameter_summary(city_df, parameters=city_params)
         kpi_map = {row["Parameter"]: row for _, row in summary_df.iterrows()}
-        kpi_cols = st.columns(5)
+        kpi_cards: list[tuple[str, str, str | None]] = []
         if "T2M" in kpi_map:
-            kpi_cols[0].metric("Mean Temp (2m)", f"{kpi_map['T2M']['Annual Mean']:.2f} °C")
+            kpi_cards.append(("Mean Temp (2m)", f"{kpi_map['T2M']['Annual Mean']:.2f} °C", None))
         if "WS50M" in kpi_map:
             ws50 = float(kpi_map["WS50M"]["Annual Mean"])
             ws_hub = float(extrapolate_wind_speed(ws50, target_height_m=target_hub_m, alpha=shear_alpha))
-            kpi_cols[1].metric("Mean Wind (50m)", f"{ws50:.2f} m/s")
-            kpi_cols[2].metric(f"Est. Wind ({target_hub_m}m)", f"{ws_hub:.2f} m/s", delta=f"+{ws_hub - ws50:.2f}")
+            kpi_cards.append(("Mean Wind (50m)", f"{ws50:.2f} m/s", None))
+            kpi_cards.append(
+                (f"Est. Wind ({target_hub_m}m)", f"{ws_hub:.2f} m/s", f"+{ws_hub - ws50:.2f}")
+            )
         if "WS50M_MAX" in kpi_map:
-            kpi_cols[3].metric("Mean Peak Wind", f"{kpi_map['WS50M_MAX']['Annual Mean']:.2f} m/s")
+            kpi_cards.append(("Mean Peak Wind", f"{kpi_map['WS50M_MAX']['Annual Mean']:.2f} m/s", None))
         if "ALLSKY_SFC_SW_DWN" in kpi_map:
-            kpi_cols[4].metric("Mean Solar GHI", f"{kpi_map['ALLSKY_SFC_SW_DWN']['Annual Mean']:.2f} kWh/m²/d")
+            kpi_cards.append(
+                ("Mean Solar GHI", f"{kpi_map['ALLSKY_SFC_SW_DWN']['Annual Mean']:.2f} kWh/m²/d", None)
+            )
+
+        for start in range(0, len(kpi_cards), 3):
+            row_cards = kpi_cards[start : start + 3]
+            columns = st.columns(len(row_cards))
+            for column, (label, value, delta) in zip(columns, row_cards):
+                column.metric(label, value, delta=delta)
 
         selected_param = st.selectbox(
             "Parameter for trend & climatology charts",
