@@ -104,6 +104,23 @@ KNOWN_CITY_COORDS: dict[str, tuple[float, float, float]] = {
     "Honolulu, USA": (21.3099, -157.8581, 78.06),
 }
 
+# Convenient NASA POWER point presets; values are latitude and longitude in degrees.
+NASA_POWER_CITIES: dict[str, tuple[float, float]] = {
+    "Berlin, Germany": (52.52, 13.405),
+    "Honolulu, USA": (21.3099, -157.8581),
+    "London, UK": (51.5072, -0.1276),
+    "New York, USA": (40.7128, -74.0060),
+    "Tokyo, Japan": (35.6762, 139.6503),
+    "Delhi, India": (28.6139, 77.2090),
+    "Mumbai, India": (19.0760, 72.8777),
+    "Singapore": (1.3521, 103.8198),
+    "Sydney, Australia": (-33.8688, 151.2093),
+    "Nairobi, Kenya": (-1.2921, 36.8219),
+    "Reykjavik, Iceland": (64.1466, -21.9426),
+    "Cape Town, South Africa": (-33.9249, 18.4241),
+    "Sao Paulo, Brazil": (-23.5505, -46.6333),
+}
+
 PARAM_LABELS: dict[str, str] = {
     "T2M": "Temperature at 2 Meters (°C)",
     "T2MDEW": "Dew/Frost Point at 2 Meters (°C)",

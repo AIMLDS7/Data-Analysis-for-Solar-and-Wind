@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import io
+import json
 from pathlib import Path
+from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
 
 import numpy as np
 import pandas as pd
@@ -13,6 +16,7 @@ from solar_wind.cleaning import clean_dataset
 from solar_wind.constants import REPO_ROOT
 from solar_wind.io import (
     detect_nasa_header_rows,
+    fetch_nasa_power_monthly,
     from_downloader_dataframe,
     load_dataset,
     load_downloader_export,
@@ -149,3 +153,67 @@ def test_wide_reshapers_produce_regular_monthly_and_annual_frames() -> None:
     assert monthly["ALLSKY_SFC_SW_DWN"].dropna().index.min() == pd.Timestamp("1984-01-01")
     assert len(annual) == 42
     assert list(annual.index[:3]) == [1981, 1982, 1983]
+
+def test_fetch_nasa_power_monthly_builds_canonical_schema_and_metadata() -> None:
+    months = range(1, 13)
+    t2m_values = {f"2021{month:02d}": float(month) for month in months}
+    ws_max_values = {f"2021{month:02d}": float(month + 2) for month in months}
+    payload = {
+        "header": {"latitude": 52.52, "longitude": 13.405, "elevation": 48.98},
+        "geometry": {"coordinates": [13.405, 52.52, 48.98]},
+        "messages": [],
+        "properties": {
+            "parameter": {
+                "T2M": t2m_values,
+                "WS50M_MAX": ws_max_values,
+            }
+        },
+    }
+
+    with patch(
+        "solar_wind.io.urlopen",
+        return_value=io.BytesIO(json.dumps(payload).encode("utf-8")),
+    ) as mocked_urlopen:
+        df, metadata = fetch_nasa_power_monthly(
+            "Berlin, Germany",
+            52.52,
+            13.405,
+            start_year=2021,
+            end_year=2021,
+            parameters=("T2M", "WS50M_MAX"),
+        )
+
+    request = mocked_urlopen.call_args.args[0]
+    query = parse_qs(urlsplit(request.full_url).query)
+    assert query["community"] == ["RE"]
+    assert query["parameters"] == ["T2M,WS50M_MAX"]
+    assert query["start"] == ["2021"]
+    assert query["end"] == ["2021"]
+
+    t2m = df.loc[df["PARAMETER"] == "T2M"].iloc[0]
+    month_days = (31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
+    expected_ann = sum(value * days for value, days in zip(range(1, 13), month_days)) / 365
+    assert t2m["JAN"] == pytest.approx(1.0)
+    assert t2m["ANN"] == pytest.approx(expected_ann)
+    ws_max = df.loc[df["PARAMETER"] == "WS50M_MAX"].iloc[0]
+    assert ws_max["ANN"] == pytest.approx(14.0)
+
+    assert metadata.source_format == "nasa_power_api"
+    assert metadata.city == "Berlin, Germany"
+    assert metadata.latitude == pytest.approx(52.52)
+    assert metadata.longitude == pytest.approx(13.405)
+    assert metadata.elevation_m == pytest.approx(48.98)
+    assert metadata.date_range == "2021-2021"
+    assert metadata.sha256 is not None and len(metadata.sha256) == 64
+
+
+def test_fetch_nasa_power_monthly_validates_coordinates_before_request() -> None:
+    with pytest.raises(ValueError, match="Latitude"):
+        fetch_nasa_power_monthly(
+            "Bad location",
+            95.0,
+            0.0,
+            start_year=2021,
+            end_year=2021,
+        )
+\n

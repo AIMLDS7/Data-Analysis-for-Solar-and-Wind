@@ -18,17 +18,23 @@ import calendar
 import csv
 import hashlib
 import io
+import json
 import logging
 import re
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 from typing import BinaryIO, Literal, TextIO
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
 
 import numpy as np
 import pandas as pd
 
 from solar_wind.constants import (
     DAYS_IN_MONTH_NON_LEAP,
+    DEFAULT_PARAMETERS,
     EXTREME_PARAMETERS,
     IRRADIANCE_PARAMS,
     KNOWN_CITY_COORDS,
@@ -50,7 +56,7 @@ _DATETIME_COL_CANDIDATES = ("DateTime_UTC", "datetime_utc", "datetime", "timesta
 class DatasetMetadata:
     """Provenance and geospatial metadata parsed from a NASA POWER file or filename."""
 
-    source_format: Literal["nasa_monthly_csv", "downloader_wide"]
+    source_format: Literal["nasa_monthly_csv", "nasa_power_api", "downloader_wide"]
     city: str | None = None
     latitude: float | None = None
     longitude: float | None = None
@@ -340,6 +346,183 @@ def load_nasa_power_monthly_csv(
     if return_metadata:
         return df, metadata
     return df
+
+
+def fetch_nasa_power_monthly(
+    city: str,
+    latitude: float,
+    longitude: float,
+    start_year: int = 1981,
+    end_year: int | None = None,
+    parameters: tuple[str, ...] = tuple(DEFAULT_PARAMETERS),
+    timeout: float = 60.0,
+) -> tuple[pd.DataFrame, DatasetMetadata]:
+    """Fetch monthly NASA POWER data for a point and return the canonical long schema."""
+    city = str(city).strip()
+    if not city:
+        raise ValueError("City name cannot be empty.")
+
+    try:
+        latitude = float(latitude)
+        longitude = float(longitude)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Latitude and longitude must be numeric.") from exc
+    if not np.isfinite(latitude) or not -90.0 <= latitude <= 90.0:
+        raise ValueError("Latitude must be between -90 and 90 degrees.")
+    if not np.isfinite(longitude) or not -180.0 <= longitude <= 180.0:
+        raise ValueError("Longitude must be between -180 and 180 degrees.")
+
+    try:
+        start_year = int(start_year)
+        end_year = date.today().year - 1 if end_year is None else int(end_year)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Start and end years must be whole numbers.") from exc
+    if start_year < 1981 or end_year < start_year or end_year > date.today().year:
+        raise ValueError(
+            f"Choose a year range from 1981 through {date.today().year}, with end year "
+            "not earlier than start year."
+        )
+
+    requested_parameters = tuple(
+        dict.fromkeys(str(parameter).strip().upper() for parameter in parameters)
+    )
+    if not requested_parameters or len(requested_parameters) > 20:
+        raise ValueError("Choose between 1 and 20 NASA POWER parameters.")
+    if any(not re.fullmatch(r"[A-Z][A-Z0-9_]*", parameter) for parameter in requested_parameters):
+        raise ValueError("NASA POWER parameter names must use letters, numbers, and underscores.")
+    if not np.isfinite(timeout) or timeout <= 0:
+        raise ValueError("Timeout must be a positive number of seconds.")
+
+    query = urlencode(
+        {
+            "parameters": ",".join(requested_parameters),
+            "community": "RE",
+            "longitude": longitude,
+            "latitude": latitude,
+            "start": start_year,
+            "end": end_year,
+            "format": "JSON",
+        }
+    )
+    request_url = f"https://power.larc.nasa.gov/api/temporal/monthly/point?{query}"
+    request = Request(
+        request_url,
+        headers={"User-Agent": "solar-wind-climate-analysis/2.0"},
+    )
+
+    try:
+        with urlopen(request, timeout=timeout) as response:
+            raw_response = response.read()
+    except HTTPError as exc:
+        detail = exc.read().decode("utf-8", errors="replace").strip()
+        raise RuntimeError(
+            f"NASA POWER returned HTTP {exc.code}: {detail or exc.reason}"
+        ) from exc
+    except (URLError, TimeoutError, OSError) as exc:
+        raise RuntimeError(f"Could not reach NASA POWER: {exc}") from exc
+
+    try:
+        payload = json.loads(raw_response)
+    except (TypeError, json.JSONDecodeError) as exc:
+        raise RuntimeError("NASA POWER returned a response that was not valid JSON.") from exc
+    if not isinstance(payload, dict):
+        raise RuntimeError("NASA POWER returned an unexpected response structure.")
+
+    properties = payload.get("properties")
+    parameter_data = properties.get("parameter") if isinstance(properties, dict) else None
+    if not isinstance(parameter_data, dict) or not parameter_data:
+        messages = payload.get("messages") or []
+        detail = (
+            "; ".join(str(message) for message in messages)
+            if isinstance(messages, list)
+            else str(messages)
+        )
+        suffix = f" Details: {detail}" if detail else ""
+        raise RuntimeError(f"NASA POWER returned no monthly parameter data.{suffix}")
+
+    records: dict[tuple[str, int], dict[str, object]] = {}
+    for parameter in requested_parameters:
+        values = parameter_data.get(parameter)
+        if not isinstance(values, dict):
+            raise RuntimeError(f"NASA POWER did not return requested parameter {parameter}.")
+        for period, value in values.items():
+            period_text = str(period)
+            if len(period_text) != 6 or not period_text.isdigit():
+                continue
+            year = int(period_text[:4])
+            month = int(period_text[4:])
+            if not start_year <= year <= end_year or not 1 <= month <= 12:
+                continue
+            row = records.setdefault(
+                (parameter, year),
+                {"PARAMETER": parameter, "YEAR": year},
+            )
+            row[MONTH_COLS[month - 1]] = value
+
+    if not records:
+        raise RuntimeError("NASA POWER returned no monthly observations for that period.")
+    frame = pd.DataFrame(records.values())
+    for month in MONTH_COLS:
+        if month not in frame.columns:
+            frame[month] = np.nan
+    frame = _normalize_long_df(frame[["PARAMETER", "YEAR", *MONTH_COLS]])
+
+    messages = payload.get("messages") or []
+    warnings = (
+        [str(message) for message in messages if str(message).strip()]
+        if isinstance(messages, list)
+        else [str(messages)]
+    )
+    header = payload.get("header") if isinstance(payload.get("header"), dict) else {}
+    geometry = payload.get("geometry") if isinstance(payload.get("geometry"), dict) else {}
+    coordinates = geometry.get("coordinates")
+    coordinates = coordinates if isinstance(coordinates, list) else []
+
+    def as_optional_float(value: object) -> float | None:
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            return None
+        return number if np.isfinite(number) else None
+
+    actual_latitude = as_optional_float(header.get("latitude"))
+    if actual_latitude is None:
+        actual_latitude = as_optional_float(header.get("lat"))
+    if actual_latitude is None and len(coordinates) >= 2:
+        actual_latitude = as_optional_float(coordinates[1])
+
+    actual_longitude = as_optional_float(header.get("longitude"))
+    if actual_longitude is None:
+        actual_longitude = as_optional_float(header.get("lon"))
+    if actual_longitude is None and len(coordinates) >= 1:
+        actual_longitude = as_optional_float(coordinates[0])
+
+    elevation_m = as_optional_float(header.get("elevation"))
+    if elevation_m is None and len(coordinates) >= 3:
+        elevation_m = as_optional_float(coordinates[2])
+
+    years = frame["YEAR"]
+    metadata = DatasetMetadata(
+        source_format="nasa_power_api",
+        city=city,
+        latitude=latitude if actual_latitude is None else actual_latitude,
+        longitude=longitude if actual_longitude is None else actual_longitude,
+        elevation_m=elevation_m,
+        date_range=f"{int(years.min())}-{int(years.max())}",
+        resolution="monthly",
+        sha256=_compute_sha256_bytes(raw_response),
+        source_name="NASA POWER monthly point API",
+        raw_header=[request_url],
+        warnings=warnings,
+    )
+    frame.attrs["solar_wind_metadata"] = metadata
+    logger.info(
+        "Fetched NASA POWER monthly data for %s (%d years, %d parameters).",
+        city,
+        len(years.unique()),
+        len(requested_parameters),
+    )
+    return frame, metadata
 
 
 def _infer_irradiance_is_wm2(

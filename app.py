@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+from datetime import date
 from pathlib import Path
 
 import matplotlib
@@ -26,7 +27,9 @@ from solar_wind.cleaning import (  # noqa: E402
     flag_outliers,
 )
 from solar_wind.constants import (  # noqa: E402
+    DEFAULT_PARAMETERS,
     EXTREME_PARAMETERS,
+    NASA_POWER_CITIES,
     SAMPLE_CITY_FILES,
     get_param_label,
 )
@@ -39,7 +42,7 @@ from solar_wind.hybrid import (  # noqa: E402
     compute_lcoe,
     lcoe_sensitivity_tornado,
 )
-from solar_wind.io import DatasetMetadata, to_monthly_wide  # noqa: E402
+from solar_wind.io import DatasetMetadata, fetch_nasa_power_monthly, to_monthly_wide  # noqa: E402
 from solar_wind.plotting import (  # noqa: E402
     plot_anomaly_bars,
     plot_annual_trend,
@@ -97,6 +100,26 @@ def _load_uploaded_city(
         outlier_method=outlier_method,
     )
     return df, meta
+
+
+def _clean_fetched_nasa_city(
+    raw_df: pd.DataFrame,
+    metadata: DatasetMetadata,
+    remove_outliers_flag: bool,
+    z_threshold: float,
+    outlier_method: OutlierMethod,
+) -> tuple[pd.DataFrame, DatasetMetadata]:
+    """Apply the dashboard QA/QC settings to an in-memory NASA POWER response."""
+    source = io.StringIO(raw_df.to_csv(index=False))
+    cleaned, _, _ = clean_dataset_with_report(
+        source,
+        filename="nasa_power_api.csv",
+        remove_outlier_rows=remove_outliers_flag,
+        outlier_threshold=z_threshold,
+        outlier_method=outlier_method,
+    )
+    cleaned.attrs["solar_wind_metadata"] = metadata
+    return cleaned, metadata
 
 
 @st.cache_data(show_spinner=False)
@@ -172,6 +195,121 @@ def main() -> None:
             accept_multiple_files=True,
         )
 
+        st.divider()
+        st.subheader("Fetch a city from NASA POWER")
+        st.caption(
+            "Request monthly renewable-energy data directly from NASA. "
+            "No API key is needed."
+        )
+        nasa_city_options = [*NASA_POWER_CITIES, "Custom coordinates"]
+        nasa_city_choice = st.selectbox(
+            "NASA POWER city",
+            options=nasa_city_options,
+            index=2,
+            key="nasa_power_city_choice",
+        )
+        if nasa_city_choice == "Custom coordinates":
+            nasa_city_name = st.text_input(
+                "City name",
+                value="My city",
+                key="nasa_power_custom_city_name",
+            )
+            nasa_latitude = st.number_input(
+                "Latitude",
+                min_value=-90.0,
+                max_value=90.0,
+                value=0.0,
+                step=0.01,
+                format="%.4f",
+                key="nasa_power_custom_latitude",
+            )
+            nasa_longitude = st.number_input(
+                "Longitude",
+                min_value=-180.0,
+                max_value=180.0,
+                value=0.0,
+                step=0.01,
+                format="%.4f",
+                key="nasa_power_custom_longitude",
+            )
+        else:
+            nasa_city_name = nasa_city_choice
+            nasa_latitude, nasa_longitude = NASA_POWER_CITIES[nasa_city_choice]
+            st.caption(
+                f"Coordinates: {nasa_latitude:.4f}, {nasa_longitude:.4f}"
+            )
+
+        latest_complete_year = date.today().year - 1
+        with st.form("nasa_power_fetch_form"):
+            nasa_start_year = st.number_input(
+                "Start year",
+                min_value=1981,
+                max_value=latest_complete_year,
+                value=1981,
+                step=1,
+            )
+            nasa_end_year = st.number_input(
+                "End year",
+                min_value=1981,
+                max_value=latest_complete_year,
+                value=latest_complete_year,
+                step=1,
+            )
+            nasa_fetch_submitted = st.form_submit_button("Fetch and add city")
+
+        st.caption(
+            "NASA meteorology begins in 1981; solar observations begin in 1984. "
+            "Fetched cities stay in this browser session."
+        )
+        if st.button(
+            "Clear fetched NASA cities",
+            disabled=not bool(st.session_state.get("nasa_power_cities")),
+            key="clear_nasa_power_cities",
+        ):
+            st.session_state["nasa_power_cities"] = {}
+
+    nasa_fetch_submission: tuple[str, float, float, int, int] | None = None
+    if nasa_fetch_submitted:
+        nasa_fetch_submission = (
+            str(nasa_city_name).strip(),
+            float(nasa_latitude),
+            float(nasa_longitude),
+            int(nasa_start_year),
+            int(nasa_end_year),
+        )
+
+    if "nasa_power_cities" not in st.session_state:
+        st.session_state["nasa_power_cities"] = {}
+
+    if nasa_fetch_submission is not None:
+        city_name, latitude, longitude, start_year, end_year = nasa_fetch_submission
+        if not city_name:
+            st.sidebar.error("Enter a city name before fetching data.")
+        elif start_year > end_year:
+            st.sidebar.error("End year must be on or after start year.")
+        else:
+            try:
+                with st.spinner(f"Fetching NASA POWER data for {city_name}..."):
+                    raw_df, metadata = fetch_nasa_power_monthly(
+                        city_name,
+                        latitude,
+                        longitude,
+                        start_year=start_year,
+                        end_year=end_year,
+                        parameters=tuple(DEFAULT_PARAMETERS),
+                    )
+                city_key = f"{city_name} · NASA POWER"
+                st.session_state["nasa_power_cities"][city_key] = {
+                    "data": raw_df,
+                    "metadata": metadata,
+                }
+                st.sidebar.success(
+                    f"Added {city_name}: {metadata.date_range} "
+                    f"({len(raw_df)} parameter-year records)."
+                )
+            except (RuntimeError, ValueError) as exc:
+                st.sidebar.error(f"NASA POWER fetch failed: {exc}")
+
     datasets: dict[str, pd.DataFrame] = {}
     metadatas: dict[str, DatasetMetadata] = {}
     for city_name, path in SAMPLE_CITY_FILES.items():
@@ -192,8 +330,22 @@ def main() -> None:
             except Exception as exc:
                 st.sidebar.error(f"Could not load '{uploaded.name}': {exc}")
 
+    for city_key, saved_city in st.session_state["nasa_power_cities"].items():
+        try:
+            df_nasa, meta_nasa = _clean_fetched_nasa_city(
+                saved_city["data"],
+                saved_city["metadata"],
+                remove_outliers_flag,
+                z_threshold,
+                outlier_method_label,  # type: ignore[arg-type]
+            )
+            datasets[city_key] = df_nasa
+            metadatas[city_key] = meta_nasa
+        except Exception as exc:
+            st.sidebar.error(f"Could not load NASA city '{city_key}': {exc}")
+
     if not datasets:
-        st.error("No datasets loaded. Add a CSV/XLSX file in the sidebar.")
+        st.error("No datasets loaded. Fetch a NASA POWER city or add a CSV/XLSX file in the sidebar.")
         return
 
     city_names = list(datasets.keys())
